@@ -36,6 +36,16 @@ if(NOT CANGJIE_FRONTEND_LIBRARY OR NOT CANGJIE_LSP_LIBRARY OR NOT CANGJIE_LLVM_L
 endif()
 
 add_library(CompilerFrontend src/FrontendBindings/CompilerFrontend.cpp)
+target_sources(CompilerFrontend PRIVATE
+    src/Codegen/CompileBlock.h
+    src/Codegen/CompileFunction.h
+    src/Codegen/CompilePackage.h
+    src/Codegen/Expression/CompileExpression.h
+    src/Context/FunctionContext.h
+    src/Context/GlobalContext.h
+    src/Runtime/RuntimeBindings.h
+    src/Runtime/RuntimeFunctions.inc
+)
 target_compile_features(CompilerFrontend PUBLIC cxx_std_17)
 target_compile_definitions(CompilerFrontend PUBLIC CANGJIE_CODEGEN_CJNATIVE_BACKEND)
 target_include_directories(CompilerFrontend PUBLIC
