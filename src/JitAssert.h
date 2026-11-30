@@ -11,7 +11,7 @@
 #define JIT_CHECKED(condition) \
     do { \
         if (!(condition)) { \
-            ::Cangjie::JIT::X86_64::ReportJitInvariantFailure(__FILE__, __LINE__, #condition, "check failed"); \
+            ReportJitInvariantFailure(__FILE__, __LINE__, #condition, "check failed"); \
         } \
     } while (false)
 

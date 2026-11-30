@@ -1,5 +1,53 @@
 #include "Runner.h"
 #include "Config/JitConfig.h"
 #include "Context/GlobalContext.h"
+#include "Context/FunctionRegistry/FunctionRegistry.h"
+#include "Types.h"
+#include "cangjie/CHIR/IR/Package.h"
+#include "CompileFunction.h"
+#include <cstdlib>
 
-Runner::Runner(JitConfig config) : _context(GlobalContext(config)) {}
+Runner::Runner(const JitConfig config)
+    : context{CangjieRuntime(config.runtimePath), FunctionRegistry(), {}, asmjit::JitRuntime()} {
+}
+
+int Runner::Run(std::vector<CHIR::Package*> packages) {
+    const auto entry = LocateEntrypoint(packages);
+    const auto entryAddress = CompileFunction().Compile(&context, entry);
+    return ExecuteMain(entryAddress);
+}
+
+int Runner::ExecuteMain(CodeAddress address) {
+    auto bindings = context.runtime.GetBindings();
+    const auto entry = reinterpret_cast<CJTaskFunc>(address);
+    const auto handle = bindings->GetRunTask()(entry, nullptr);
+    if (!handle) {
+        std::cerr << "Error running task" << std::endl;
+        std::exit(1);
+    }
+
+    void* value = nullptr;
+    const int status = bindings->GetTaskReturn()(handle, &value);
+    bindings->GetReleaseTask()(handle);
+    if (status != E_OK) {
+        std::cerr << "JIT: GetTaskRet failed with error " + std::to_string(status) << std::endl;
+        std::exit(1);
+    }
+
+    int mainResult;
+    std::memcpy(&mainResult, &value, sizeof(mainResult));
+    return mainResult;
+}
+
+CHIR::Function* Runner::LocateEntrypoint(std::vector<CHIR::Package*> packages) {
+    for (auto& package : packages) {
+        for (auto& fun : package->GetGlobalFunctions()) {
+            if (fun->GetIdentifierWithoutPrefix() == USER_MAIN_MANGLED_NAME) {
+                return fun;
+            }
+        }
+    }
+
+    std::cerr << "Unable to find main function" << std::endl;
+    std::exit(1);
+}

@@ -10,12 +10,13 @@ using namespace Cangjie;
 class Runner {
 public:
     /// Create and confiure
-    explicit Runner(JitConfig config);
+    explicit Runner(const JitConfig config);
 
     /// Find and run main
     int Run(std::vector<CHIR::Package*> packages);
 
 private:
-    GlobalContext _context;
+    GlobalContext context;
     CHIR::Function* LocateEntrypoint(std::vector<CHIR::Package*> packages);
+    int ExecuteMain(CodeAddress address);
 };

@@ -1,8 +1,8 @@
+#pragma once
+
 #include "Context/FunctionRegistry/FunctionEntry.h"
 #include "cangjie/CHIR/CHIR.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
-
-#pragma once
 
 using namespace Cangjie;
 

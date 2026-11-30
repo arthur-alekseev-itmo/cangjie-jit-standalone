@@ -1,7 +1,7 @@
+#pragma once
+
 #include "cangjie/CHIR/CHIR.h"
 #include "Types.h"
-
-#pragma once
 
 using namespace Cangjie;
 

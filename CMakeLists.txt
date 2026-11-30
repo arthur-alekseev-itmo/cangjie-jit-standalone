@@ -7,6 +7,13 @@ if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "Clang is required; configure a new build directory with clang++")
 endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+include(FetchContent)
+FetchContent_Declare(asmjit
+    GIT_REPOSITORY https://github.com/asmjit/asmjit.git
+    GIT_TAG d6c5be2212b9a50ba56ec6d1e9b68693c62136c1
+)
+FetchContent_MakeAvailable(asmjit)
+
 
 # Upstream cannot be included as a subdirectory because it uses CMAKE_SOURCE_DIR
 # as its own root. Use the installed frontend and LSP libraries and their SDK
@@ -35,16 +42,19 @@ if(NOT CANGJIE_FRONTEND_LIBRARY OR NOT CANGJIE_LSP_LIBRARY OR NOT CANGJIE_LLVM_L
     message(FATAL_ERROR "CANGJIE_SDK_ROOT must contain the compiler frontend, LSP and patched LLVM libraries")
 endif()
 
-add_library(CompilerFrontend src/FrontendBindings/CompilerFrontend.cpp)
-target_sources(CompilerFrontend PRIVATE
-    src/Codegen/CompileBlock.h
-    src/Codegen/CompileFunction.h
-    src/Codegen/CompilePackage.h
-    src/Codegen/Expression/CompileExpression.h
-    src/Context/FunctionContext.h
-    src/Context/GlobalContext.h
-    src/Runtime/RuntimeBindings.h
-    src/Runtime/RuntimeFunctions.inc
+add_library(CompilerFrontend
+    src/Analysis/Liveness.cpp
+    src/Analysis/LivenessAnalysis.cpp
+    src/Analysis/ValueNumeration.cpp
+    src/Utils/BitSet.cpp
+    src/FrontendBindings/CompilerFrontend.cpp
+    src/Codegen/Runner.cpp
+    src/Codegen/CompileFunction.cpp
+    src/Context/FunctionContext.cpp
+    src/Runtime/CangjieRuntime.cpp
+    src/Runtime/CangjieRuntimeBindings.cpp
+    src/Context/FunctionRegistry/FunctionEntry.cpp
+    src/Context/FunctionRegistry/FunctionRegistry.cpp
 )
 target_compile_features(CompilerFrontend PUBLIC cxx_std_17)
 target_compile_definitions(CompilerFrontend PUBLIC CANGJIE_CODEGEN_CJNATIVE_BACKEND)
@@ -53,7 +63,7 @@ target_include_directories(CompilerFrontend PUBLIC
     "${CANGJIE_SDK_ROOT}/include"
 )
 target_link_libraries(CompilerFrontend PUBLIC
-    "${CANGJIE_FRONTEND_LIBRARY}" "${CANGJIE_LSP_LIBRARY}" "${CANGJIE_LLVM_LIBRARY}" ${CMAKE_DL_LIBS}
+    asmjit::asmjit "${CANGJIE_FRONTEND_LIBRARY}" "${CANGJIE_LSP_LIBRARY}" "${CANGJIE_LLVM_LIBRARY}" ${CMAKE_DL_LIBS}
 )
 
 add_executable(cangjie-jit src/main.cpp)
