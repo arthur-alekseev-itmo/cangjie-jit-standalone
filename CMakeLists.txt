@@ -54,7 +54,7 @@ add_library(CompilerFrontend
     src/Utils/TypeUtils.cpp
     src/FrontendBindings/CompilerFrontend.cpp
     src/Codegen/Runner.cpp
-    src/Codegen/CompileFunction.cpp
+    src/Codegen/Function/CompileFunction.cpp
     src/Context/FunctionContext.cpp
     src/Runtime/CangjieRuntime.cpp
     src/Runtime/CangjieRuntimeBindings.cpp

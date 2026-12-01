@@ -5,7 +5,7 @@
 #include "Context/TypeRegistry/TypeRegistry.h"
 #include "Types.h"
 #include "cangjie/CHIR/IR/Package.h"
-#include "CompileFunction.h"
+#include "Function/CompileFunction.h"
 #include <cstdlib>
 
 Runner::Runner(const JitConfig config)

@@ -13,8 +13,14 @@ struct CodegenContext {
     explicit CodegenContext(GlobalContext* context);
 };
 
+struct LabelCollection {
+    asmjit::Label entry;
+    asmjit::Label exit;
+};
+
 struct FunctionContext {
     CHIR::Function* function;
     GlobalContext* global;
     CodegenContext codegen;
+    LabelCollection labels;
 };
