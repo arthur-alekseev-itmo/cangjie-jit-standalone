@@ -43,10 +43,15 @@ if(NOT CANGJIE_FRONTEND_LIBRARY OR NOT CANGJIE_LSP_LIBRARY OR NOT CANGJIE_LLVM_L
 endif()
 
 add_library(CompilerFrontend
+    src/Analysis/InterferenceGraph.cpp
     src/Analysis/Liveness.cpp
     src/Analysis/LivenessAnalysis.cpp
+    src/Analysis/StackRegAlloc.cpp
     src/Analysis/ValueNumeration.cpp
+    src/Machine/ValueLocations.cpp
+    src/Context/TypeRegistry/TypeRegistry.cpp
     src/Utils/BitSet.cpp
+    src/Utils/TypeUtils.cpp
     src/FrontendBindings/CompilerFrontend.cpp
     src/Codegen/Runner.cpp
     src/Codegen/CompileFunction.cpp

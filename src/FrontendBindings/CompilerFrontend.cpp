@@ -22,6 +22,7 @@ public:
     Cangjie::DiagnosticEngine diagnostics;
     Cangjie::CompilerInvocation invocation;
     std::unique_ptr<Cangjie::DefaultCompilerInstance> instance;
+    std::unique_ptr<Cangjie::CHIR::CHIRBuilder> builder;
 };
 
 CompilerFrontend::CompilerFrontend() = default;
@@ -112,6 +113,7 @@ std::vector<Cangjie::CHIR::Package*> CompilerFrontend::RunFrontend(int argc, cha
     if (!newState->instance->Compile(Cangjie::CompileStage::CHIR)) {
         return {};
     }
+    newState->builder = std::make_unique<Cangjie::CHIR::CHIRBuilder>(newState->instance->GetCHIRContext());
 
     const auto& packages = newState->instance->GetASTPkg2CHIRPkgMap();
     state = std::move(newState);
@@ -121,4 +123,8 @@ std::vector<Cangjie::CHIR::Package*> CompilerFrontend::RunFrontend(int argc, cha
         result.emplace_back(package.second);
     }
     return result;
+}
+
+Cangjie::CHIR::CHIRBuilder& CompilerFrontend::GetBuilder() {
+    return *state->builder;
 }

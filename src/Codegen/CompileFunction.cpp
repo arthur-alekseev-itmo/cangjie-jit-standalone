@@ -1,4 +1,5 @@
 #include "CompileFunction.h"
+#include "Analysis/InterferenceGraph.h"
 #include "Analysis/LivenessAnalysis.h"
 #include "Context/GlobalContext.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
@@ -10,7 +11,8 @@
 CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* function) {
     auto numeration = ValueNumerator::Run(function);
     auto liveness = LivenessAnalysis::Run(&numeration, function);
-    auto locations = RegAlloc::Run(numeration, liveness);
+    auto interference = InterferenceGraphBuilder::Run(numeration, liveness);
+    auto locations = StackRegAlloc(*context, numeration, interference).Run(function);
 
     auto functionContext = FunctionContext {
         .function = function,
@@ -22,5 +24,6 @@ CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* fun
 }
 
 CodeAddress CompileFunction::CompileImpl(FunctionContext* context) {
-    
+    // TODO: cont from here
+    return 0;
 }

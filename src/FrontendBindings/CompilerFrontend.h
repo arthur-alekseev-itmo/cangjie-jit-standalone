@@ -12,6 +12,7 @@ public:
     CompilerFrontend& operator=(const CompilerFrontend&) = delete;
 
     std::vector<Cangjie::CHIR::Package*> RunFrontend(int argc, char** argv);
+    Cangjie::CHIR::CHIRBuilder& GetBuilder();
 
 private:
     class State;

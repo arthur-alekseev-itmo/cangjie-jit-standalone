@@ -16,6 +16,7 @@ public:
     BitSet& GetLiveAfter(CHIR::Expression* expression);
 
 private:
-    std::unordered_map<CHIR::Expression*, BitSet> _livenessBefore;
-    std::unordered_map<CHIR::Expression*, BitSet> _livenessAfter;
+    friend class InterferenceGraphBuilder;
+    std::unordered_map<CHIR::Expression*, BitSet> livenessBefore;
+    std::unordered_map<CHIR::Expression*, BitSet> livenessAfter;
 };

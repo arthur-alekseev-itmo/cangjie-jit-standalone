@@ -2,13 +2,14 @@
 #include "Config/JitConfig.h"
 #include "Context/GlobalContext.h"
 #include "Context/FunctionRegistry/FunctionRegistry.h"
+#include "Context/TypeRegistry/TypeRegistry.h"
 #include "Types.h"
 #include "cangjie/CHIR/IR/Package.h"
 #include "CompileFunction.h"
 #include <cstdlib>
 
 Runner::Runner(const JitConfig config)
-    : context{CangjieRuntime(config.runtimePath), FunctionRegistry(), {}, asmjit::JitRuntime()} {
+    : context{CangjieRuntime(config.runtimePath), FunctionRegistry(), TypeRegistry(*config.builder), {}, asmjit::JitRuntime()} {
 }
 
 int Runner::Run(std::vector<CHIR::Package*> packages) {

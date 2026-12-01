@@ -5,4 +5,4 @@
 
 using CodeAddress = uintptr_t;
 using Id = size_t;
-using Path = std::string;
+using RuntimePath = std::string;
