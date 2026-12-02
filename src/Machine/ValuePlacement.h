@@ -6,9 +6,9 @@
 
 #include <vector>
 
-class ValueLocations {
+class ValuePlacement {
 public:
-    ValueLocations(ValueNumeration numeration, std::vector<Location> locations, size_t stackSize);
+    ValuePlacement(ValueNumeration numeration, std::vector<Location> locations, size_t stackSize);
     Location& GetLocation(Id valueId) noexcept;
     Location& GetLocation(CHIR::Value* value) noexcept;
     Location& GetLocation(CHIR::Parameter* value) noexcept;

@@ -3,7 +3,7 @@
 #include "Analysis/ValueNumeration.h"
 #include "Analysis/InterferenceGraph.h"
 #include "Context/GlobalContext.h"
-#include "Machine/ValueLocations.h"
+#include "Machine/ValuePlacement.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
 
 struct FrameObject {
@@ -17,7 +17,7 @@ struct FrameObject {
 class IRegAlloc {
 public:
     virtual ~IRegAlloc() = default;
-    virtual ValueLocations Run(CHIR::Function* function) = 0;
+    virtual ValuePlacement Run(CHIR::Function* function) = 0;
 };
 
 class StackRegAlloc final : public IRegAlloc {
@@ -28,7 +28,7 @@ public:
         InterferenceGraph& interference
     ) : context(context), numeration(numeration), interference(interference) {}
 
-    ValueLocations Run(CHIR::Function* function) override;
+    ValuePlacement Run(CHIR::Function* function) override;
 
 private:
     GlobalContext& context;

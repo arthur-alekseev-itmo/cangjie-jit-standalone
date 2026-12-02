@@ -17,7 +17,7 @@ void StackRegAlloc::TryPlaceValue(const CHIR::Value* value) {
     stackTop = offset + typeLayout.size;
 }
 
-ValueLocations StackRegAlloc::Run(CHIR::Function* function) {
+ValuePlacement StackRegAlloc::Run(CHIR::Function* function) {
     stackLayout.clear();
     stackTop = 0;
     std::vector<Location> locations;
@@ -26,6 +26,6 @@ ValueLocations StackRegAlloc::Run(CHIR::Function* function) {
         TryPlaceValue(numeration.GetValue(id));
         locations.push_back(Location::Stack(stackLayout.back().offset));
     }
-    return ValueLocations(numeration, std::move(locations), stackTop);
+    return ValuePlacement(numeration, std::move(locations), stackTop);
 }
 
