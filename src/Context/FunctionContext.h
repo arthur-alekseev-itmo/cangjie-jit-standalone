@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Machine/Lowering.h"
+#include "Machine/ValuePlacement.h"
 #include "Context/GlobalContext.h"
 #include "asmjit/core/codeholder.h"
 #include "asmjit/core/globals.h"
@@ -23,4 +25,6 @@ struct FunctionContext {
     GlobalContext* global;
     CodegenContext codegen;
     LabelCollection labels;
+    LoweredSignature signature;
+    std::optional<ValuePlacement> placement;
 };

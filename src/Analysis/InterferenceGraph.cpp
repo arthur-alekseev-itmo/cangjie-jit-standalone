@@ -7,7 +7,7 @@
 InterferenceGraph::InterferenceGraph(ValueNumeration& numeration, std::vector<BitSet> interference)
     : numeration(numeration), interference(std::move(interference)) {}
 
-const BitSet& InterferenceGraph::GetInterference(Id valueId) const {
+const BitSet& InterferenceGraph::GetInterference(LowValID valueId) const {
     JIT_ASSERT(valueId < interference.size());
     return interference[valueId];
 }

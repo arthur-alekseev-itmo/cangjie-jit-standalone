@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Codegen/Function/LowerSignature.h"
+#include "Machine/Lowering.h"
 #include "ArgPlacement.h"
 
 class SystemVCallingConvention final {

@@ -4,27 +4,45 @@
 
 #include "Utils/AddressUtils.h"
 
-void StackRegAlloc::TryPlaceValue(const CHIR::Value* value) {
-    const auto& typeLayout = context.types.Get(value->GetType());
-    JIT_ASSERT(typeLayout.size.has_value() && typeLayout.alignment.has_value());
-    auto offset = AddressUtils::Align(stackTop, *typeLayout.alignment);
+size_t StackRegAlloc::GetLoweredValueSize(const LoweredValue& value, size_t& alignment) const {
+    if (value.kind == LoweredValueKind::PARAM) {
+        const auto bits = value.param->abiType.bitWidth;
+        const size_t size = (bits + 7u) / 8u;
+        alignment = size;
+        return size;
+    }
+
+    const auto& layout = context.types.Get(value.value->GetType());
+    JIT_ASSERT(layout.size.has_value() && layout.alignment.has_value());
+    alignment = *layout.alignment;
+    return *layout.size;
+}
+
+void StackRegAlloc::TryPlaceValue(const LoweredValue& value) {
+    size_t alignment;
+    const auto size = GetLoweredValueSize(value, alignment);
+    const auto* type = value.kind == LoweredValueKind::LOCAL
+        ? value.value->GetType()
+        : (value.param->kind == LoweredParamKind::ORIGINAL ? value.param->param->GetType() : nullptr);
+
+    auto offset = AddressUtils::Align(stackTop, alignment);
     const auto frameObject = FrameObject {
         .offset = offset,
-        .size = *typeLayout.size,
-        .alignment = *typeLayout.alignment,
-        .type = value->GetType()
+        .size = size,
+        .alignment = alignment,
+        .type = type
     };
 
     stackLayout.emplace_back(std::move(frameObject));
-    stackTop = offset + *typeLayout.size;
+    stackTop = offset + size;
 }
 
-ValuePlacement StackRegAlloc::Run(CHIR::Function* function) {
+ValuePlacement StackRegAlloc::Run(CHIR::Function*) {
     stackLayout.clear();
     stackTop = 0;
     std::vector<Location> locations;
     locations.reserve(numeration.GetValueCount());
-    for (Id id = 0; id < numeration.GetValueCount(); id++) {
+    for (LowValID id = 0; id < numeration.GetValueCount(); id++) {
         TryPlaceValue(numeration.GetValue(id));
         locations.push_back(Location::Stack(stackLayout.back().offset));
     }

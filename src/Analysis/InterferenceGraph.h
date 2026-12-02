@@ -8,7 +8,7 @@
 class InterferenceGraph {
 public:
     InterferenceGraph(ValueNumeration& numeration, std::vector<BitSet> interference);
-    const BitSet& GetInterference(Id valueId) const;
+    const BitSet& GetInterference(LowValID valueId) const;
     const BitSet& GetInterference(CHIR::Value* value) const;
 
 private:

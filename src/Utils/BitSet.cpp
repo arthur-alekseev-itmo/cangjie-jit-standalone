@@ -1,11 +1,11 @@
 #include "BitSet.h"
 
-bool BitSet::Contains(Id value) const {
+bool BitSet::Contains(LowValID value) const {
     const auto word = value / 64;
     return word < _elements.size() && (_elements[word] & (uint64_t{1} << (value % 64))) != 0;
 }
 
-void BitSet::Set(Id value, bool present) {
+void BitSet::Set(LowValID value, bool present) {
     const auto word = value / 64;
     if (word >= _elements.size()) {
         if (!present) {
@@ -30,8 +30,8 @@ void BitSet::Set(Id value, bool present) {
     }
 }
 
-std::vector<Id> BitSet::GetValues() const {
-    std::vector<Id> values;
+std::vector<LowValID> BitSet::GetValues() const {
+    std::vector<LowValID> values;
     values.reserve(_elementCount);
     for (size_t word = 0; word < _elements.size(); ++word) {
         auto bits = _elements[word];

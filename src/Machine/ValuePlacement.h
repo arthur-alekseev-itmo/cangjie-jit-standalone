@@ -9,10 +9,8 @@
 class ValuePlacement {
 public:
     ValuePlacement(ValueNumeration numeration, std::vector<Location> locations, size_t stackSize);
-    Location& GetLocation(Id valueId) noexcept;
+    Location& GetLocation(LowValID valueId) noexcept;
     Location& GetLocation(CHIR::Value* value) noexcept;
-    Location& GetLocation(CHIR::Parameter* value) noexcept;
-    Location& GetLocation(CHIR::LocalVar* value) noexcept;
 
     size_t GetStackSize() noexcept;
 

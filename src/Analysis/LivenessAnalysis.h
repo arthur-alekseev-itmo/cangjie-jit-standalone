@@ -27,7 +27,8 @@ private:
         std::unordered_map<CHIR::Expression*, size_t> indices;
         std::unordered_map<CHIR::Block*, size_t> entries;
         std::unordered_map<CHIR::BlockGroup*, std::vector<size_t>> groupExits;
-        std::unordered_map<CHIR::BlockGroup*, Id> exitUses;
+        std::unordered_map<CHIR::BlockGroup*, LowValID> exitUses;
+        BitSet implicitUses;
     };
 
     static void CollectNodes(State& state);

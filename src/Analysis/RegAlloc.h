@@ -3,6 +3,7 @@
 #include "Analysis/ValueNumeration.h"
 #include "Analysis/InterferenceGraph.h"
 #include "Context/GlobalContext.h"
+#include "Machine/Lowering.h"
 #include "Machine/ValuePlacement.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
 
@@ -37,5 +38,6 @@ private:
 
     std::vector<FrameObject> stackLayout;
     size_t stackTop = 0;
-    void TryPlaceValue(const CHIR::Value* value);
+    size_t GetLoweredValueSize(const LoweredValue& value, size_t& alignment) const;
+    void TryPlaceValue(const LoweredValue& value);
 };

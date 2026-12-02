@@ -10,21 +10,13 @@ ValuePlacement::ValuePlacement(ValueNumeration numeration, std::vector<Location>
     JIT_ASSERT(this->locations.size() == this->numeration.GetValueCount());
 }
 
-Location& ValuePlacement::GetLocation(Id valueId) noexcept {
+Location& ValuePlacement::GetLocation(LowValID valueId) noexcept {
     JIT_ASSERT(valueId < locations.size());
     return locations[valueId];
 }
 
 Location& ValuePlacement::GetLocation(CHIR::Value* value) noexcept {
     return GetLocation(numeration.GetId(value));
-}
-
-Location& ValuePlacement::GetLocation(CHIR::Parameter* value) noexcept {
-    return GetLocation(static_cast<CHIR::Value*>(value));
-}
-
-Location& ValuePlacement::GetLocation(CHIR::LocalVar* value) noexcept {
-    return GetLocation(static_cast<CHIR::Value*>(value));
 }
 
 size_t ValuePlacement::GetStackSize() noexcept {

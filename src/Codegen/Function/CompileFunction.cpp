@@ -11,17 +11,21 @@
 namespace x86 = asmjit::x86;
 
 CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* function) {
-    auto numeration = ValueNumerator::Run(function);
-    auto liveness = LivenessAnalysis::Run(&numeration, function);
-    auto interference = InterferenceGraphBuilder::Run(numeration, liveness);
-    auto locations = StackRegAlloc(*context, numeration, interference).Run(function);
 
     auto functionContext = FunctionContext {
         .function = function,
         .global = context,
         .codegen = CodegenContext(context),
         .labels = {},
+        .signature = LowerSignature(context->types).Run(*function),
+        .placement = std::nullopt,
     };
+    auto numeration = ValueNumerator::Run(function, functionContext.signature);
+    auto liveness = LivenessAnalysis::Run(&numeration, function);
+    auto interference = InterferenceGraphBuilder::Run(numeration, liveness);
+    functionContext.placement.emplace(
+        StackRegAlloc(*context, numeration, interference).Run(function));
+
     functionContext.labels.entry = functionContext.codegen.assembler.newLabel();
     functionContext.labels.exit = functionContext.codegen.assembler.newLabel();
     

@@ -1,4 +1,4 @@
-#include "LowerSignature.h"
+#include "Lowering.h"
 
 #include "JitAssert.h"
 #include "Utils/TypeUtils.h"

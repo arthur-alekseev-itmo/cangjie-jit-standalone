@@ -9,7 +9,7 @@
 #include <vector>
 
 void LivenessAnalysis::CollectNodes(State& state) {
-    auto& [body, numeration, blocks, nodes, indices, entries, groupExits, exitUses] = state;
+    auto& [body, numeration, blocks, nodes, indices, entries, groupExits, exitUses, implicitUses] = state;
     blocks = body.GetBlocks();
     for (size_t blockIndex = 0; blockIndex < blocks.size(); ++blockIndex) {
         auto block = blocks[blockIndex];
@@ -22,7 +22,7 @@ void LivenessAnalysis::CollectNodes(State& state) {
         }
         for (auto expression : expressions) {
             indices.emplace(expression, nodes.size());
-            nodes.push_back({expression, {}, {}, {}, {}});
+            nodes.push_back({.expression = expression, .successors = {}, .uses = {}, .before = {}, .after = {}});
             if (Is<CHIR::Lambda>(expression)) {
                 continue;
             }
@@ -35,7 +35,7 @@ void LivenessAnalysis::CollectNodes(State& state) {
 }
 
 void LivenessAnalysis::AddUse(State& state, Node& node, CHIR::Value* value) {
-    auto& [body, numeration, blocks, nodes, indices, entries, groupExits, exitUses] = state;
+    auto& [body, numeration, blocks, nodes, indices, entries, groupExits, exitUses, implicitUses] = state;
     if ((!value->IsLocalVar() && !value->IsParameter()) || value->GetFuncOrLambdaBody() != &body) {
         return;
     }
@@ -61,7 +61,7 @@ size_t LivenessAnalysis::Entry(State& state, CHIR::BlockGroup* group) {
 }
 
 void LivenessAnalysis::ConnectLoop(State& state, Node& node, CHIR::ForIn& loop, size_t continuation) {
-    auto& [body, numeration, blocks, nodes, indices, entries, groupExits, exitUses] = state;
+    auto& [body, numeration, blocks, nodes, indices, entries, groupExits, exitUses, implicitUses] = state;
     node.successors.push_back(Entry(state, *loop.GetExecutionOrder().begin()));
     const auto bodyEntry = Entry(state, loop.GetBody());
     const auto latchEntry = Entry(state, loop.GetLatch());
@@ -87,7 +87,7 @@ void LivenessAnalysis::ConnectLoop(State& state, Node& node, CHIR::ForIn& loop, 
 }
 
 void LivenessAnalysis::ConnectExpression(State& state, const std::vector<CHIR::Expression*>& expressions, size_t index) {
-    auto& [body, numeration, blocks, nodes, indices, entries, groupExits, exitUses] = state;
+    auto& [body, numeration, blocks, nodes, indices, entries, groupExits, exitUses, implicitUses] = state;
     auto expression = expressions[index];
     auto& node = nodes[indices.at(expression)];
     CollectUses(state, node);
@@ -110,7 +110,7 @@ void LivenessAnalysis::ConnectExpression(State& state, const std::vector<CHIR::E
 }
 
 void LivenessAnalysis::ConnectNodes(State& state) {
-    auto& [body, numeration, blocks, nodes, indices, entries, groupExits, exitUses] = state;
+    auto& [body, numeration, blocks, nodes, indices, entries, groupExits, exitUses, implicitUses] = state;
     for (auto block : blocks) {
         if (block->GetFuncOrLambdaBody() != &body) {
             continue;
@@ -123,7 +123,7 @@ void LivenessAnalysis::ConnectNodes(State& state) {
 }
 
 void LivenessAnalysis::ConnectGroupExits(State& state) {
-    auto& [body, numeration, blocks, nodes, indices, entries, groupExits, exitUses] = state;
+    auto& [body, numeration, blocks, nodes, indices, entries, groupExits, exitUses, implicitUses] = state;
     for (auto block : blocks) {
         if (block->GetFuncOrLambdaBody() != &body) {
             continue;
@@ -144,8 +144,8 @@ void LivenessAnalysis::ConnectGroupExits(State& state) {
 }
 
 bool LivenessAnalysis::Update(State& state, Node& node) {
-    auto& [body, numeration, blocks, nodes, indices, entries, groupExits, exitUses] = state;
-    BitSet after;
+    auto& [body, numeration, blocks, nodes, indices, entries, groupExits, exitUses, implicitUses] = state;
+    BitSet after = implicitUses;
     for (auto successor : node.successors) {
         after.UnionWith(nodes[successor].before);
     }
@@ -188,7 +188,13 @@ Liveness LivenessAnalysis::Run(ValueNumeration* numeration, CHIR::Function* func
     JIT_CHECKED(numeration != nullptr && function != nullptr);
     auto body = function->GetBody();
     JIT_CHECKED(body != nullptr);
-    State state{*body, *numeration};
+    State state{.body = *body, .numeration = *numeration};
+    const auto& params = numeration->GetSignature().params;
+    for (size_t i = 0; i < params.size(); ++i) {
+        if (params[i].kind != LoweredParamKind::ORIGINAL) {
+            state.implicitUses.Set(numeration->GetParamId(i), true);
+        }
+    }
     CollectNodes(state);
     ConnectNodes(state);
     ConnectGroupExits(state);

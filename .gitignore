@@ -1,3 +1,5 @@
 /build/
 /build-clang/
 compile_commands.json
+.clangd
+*.cjo

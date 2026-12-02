@@ -44,6 +44,17 @@ struct LoweredSignature {
     bool indirectReturn;
 };
 
+enum class LoweredValueKind : uint8_t {
+    PARAM,
+    LOCAL,
+};
+
+struct LoweredValue {
+    LoweredValueKind kind;
+    const CHIR::Value* value;
+    const LoweredParam* param;
+};
+
 class LowerSignature final {
 public:
     explicit LowerSignature(TypeRegistry& types) : types(types) {}

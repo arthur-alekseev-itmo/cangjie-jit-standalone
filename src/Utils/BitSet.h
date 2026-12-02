@@ -6,9 +6,9 @@
 
 class BitSet final {
 public:
-    bool Contains(Id value) const;
-    void Set(Id value, bool present);
-    std::vector<Id> GetValues() const;
+    bool Contains(LowValID value) const;
+    void Set(LowValID value, bool present);
+    std::vector<LowValID> GetValues() const;
     bool UnionWith(const BitSet& other);
 
     bool operator==(const BitSet& other) const;

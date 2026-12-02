@@ -57,7 +57,7 @@ add_library(CompilerFrontend
     src/FrontendBindings/CompilerFrontend.cpp
     src/Codegen/Runner.cpp
     src/Codegen/Function/CompileFunction.cpp
-    src/Codegen/Function/LowerSignature.cpp
+    src/Machine/Lowering.cpp
     src/Context/FunctionContext.cpp
     src/Runtime/CangjieRuntime.cpp
     src/Runtime/CangjieRuntimeBindings.cpp
