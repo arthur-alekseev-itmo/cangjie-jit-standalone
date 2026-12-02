@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cangjie/CHIR/CHIR.h"
+#include <optional>
 
 using namespace Cangjie;
 
@@ -11,8 +12,8 @@ struct FieldLayout {
 };
 
 struct TypeLayout {
-    size_t size = 0;
-    size_t alignment = 1;
+    std::optional<size_t> size = 0;
+    std::optional<size_t> alignment = 1;
     std::vector<FieldLayout> fields;
     std::vector<size_t> referenceOffsets;
 };

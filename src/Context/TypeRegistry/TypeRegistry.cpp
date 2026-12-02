@@ -20,19 +20,22 @@ TypeLayout TypeRegistry::CalculateClassLikeLayout(CHIR::Type* type) {
     JIT_ASSERT(members.size() == declarations.size());
     for (size_t i = 0; i < members.size(); ++i) {
         const auto& member = Get(members[i]);
-        result.size = AddressUtils::Align(result.size, member.alignment);
+        if (!member.size || !member.alignment) {
+            return TypeLayout {.size = std::nullopt, .alignment = std::nullopt};
+        }
+        result.size = AddressUtils::Align(*result.size, *member.alignment);
         result.fields.push_back(FieldLayout {
             .name = declarations[i].name,
             .type = members[i],
-            .offset = result.size,
+            .offset = *result.size,
         });
         for (auto offset : member.referenceOffsets) {
-            result.referenceOffsets.push_back(result.size + offset);
+            result.referenceOffsets.push_back(*result.size + offset);
         }
-        result.size += member.size;
-        result.alignment = std::max(result.alignment, member.alignment);
+        *result.size += *member.size;
+        result.alignment = std::max(*result.alignment, *member.alignment);
     }
-    result.size = AddressUtils::Align(result.size, result.alignment);
+    result.size = AddressUtils::Align(*result.size, *result.alignment);
     return result;
 }
 
@@ -42,15 +45,22 @@ TypeLayout TypeRegistry::CalculateTupleLayout(const CHIR::Type* type) {
     const auto members = tupleTy->GetElementTypes();
     for (size_t i = 0; i < members.size(); ++i) {
         const auto& member = Get(members[i]);
-        result.size = AddressUtils::Align(result.size, member.alignment);
-        result.fields.push_back({std::to_string(i), members[i], result.size});
-        for (auto offset : member.referenceOffsets) {
-            result.referenceOffsets.push_back(result.size + offset);
+        if (!member.size || !member.alignment) {
+            return TypeLayout {.size = std::nullopt, .alignment = std::nullopt};
         }
-        result.size += member.size;
-        result.alignment = std::max(result.alignment, member.alignment);
+        result.size = AddressUtils::Align(*result.size, *member.alignment);
+        result.fields.push_back(FieldLayout {
+            .name = std::to_string(i),
+            .type = members[i],
+            .offset = *result.size,
+        });
+        for (auto offset : member.referenceOffsets) {
+            result.referenceOffsets.push_back(*result.size + offset);
+        }
+        *result.size += *member.size;
+        result.alignment = std::max(*result.alignment, *member.alignment);
     }
-    result.size = AddressUtils::Align(result.size, result.alignment);
+    result.size = AddressUtils::Align(*result.size, *result.alignment);
     return result;
 }
 
@@ -65,6 +75,10 @@ const TypeLayout& TypeRegistry::Get(const CHIR::Type* type)
 }
 
 TypeLayout TypeRegistry::GetImpl(const CHIR::Type* type) {
+    if (type->IsGeneric()) {
+        return TypeLayout {.size = std::nullopt, .alignment = std::nullopt};
+    }
+    JIT_ASSERT(!type->IsEnum());
     if (type->IsUnit() || type->IsNothing() || type->IsVoid()) {
         return TypeLayout();
     }
@@ -90,6 +104,7 @@ TypeLayout TypeRegistry::GetImpl(const CHIR::Type* type) {
     }
 
     const auto width = TypeUtils::TypeWidth(type);
+    JIT_ASSERT(width != 0);
     return TypeLayout {
         .size = width / 8,
         .alignment = width / 8
@@ -113,13 +128,18 @@ FieldLayout TypeRegistry::ResolveField(const CHIR::Type* type, const std::vector
     for (auto index : path) {
         TypeLayout classPayload;
         const auto& layout = GetFieldLayout(current, classPayload);
+        JIT_ASSERT(layout.size.has_value());
         const auto& field = layout.fields[index];
         auto semantic = CHIR::GetFieldOfType(const_cast<CHIR::Type&>(*current), index, builder);
         offset += field.offset;
         current = semantic;
         name = field.name;
     }
-    return {std::move(name), current, offset};
+    return FieldLayout {
+        .name = std::move(name),
+        .type = current,
+        .offset = offset,
+    };
 }
 
 
@@ -131,6 +151,7 @@ FieldLayout TypeRegistry::ResolveField(const CHIR::Type* type, const std::vector
     for (const auto& name : path) {
         TypeLayout classPayload;
         const auto& layout = GetFieldLayout(current, classPayload);
+        JIT_ASSERT(layout.size.has_value());
         const auto found = std::find_if(layout.fields.begin(), layout.fields.end(),
             [&](const FieldLayout& field) { return field.name == name; });
         indices.push_back(static_cast<uint64_t>(found - layout.fields.begin()));

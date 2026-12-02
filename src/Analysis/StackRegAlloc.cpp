@@ -1,20 +1,22 @@
 #include "Context/GlobalContext.h"
 #include "RegAlloc.h"
+#include "JitAssert.h"
 
 #include "Utils/AddressUtils.h"
 
 void StackRegAlloc::TryPlaceValue(const CHIR::Value* value) {
     const auto& typeLayout = context.types.Get(value->GetType());
-    auto offset = AddressUtils::Align(stackTop, typeLayout.alignment);
+    JIT_ASSERT(typeLayout.size.has_value() && typeLayout.alignment.has_value());
+    auto offset = AddressUtils::Align(stackTop, *typeLayout.alignment);
     const auto frameObject = FrameObject {
         .offset = offset,
-        .size = typeLayout.size,
-        .alignment = typeLayout.alignment,
+        .size = *typeLayout.size,
+        .alignment = *typeLayout.alignment,
         .type = value->GetType()
     };
 
     stackLayout.emplace_back(std::move(frameObject));
-    stackTop = offset + typeLayout.size;
+    stackTop = offset + *typeLayout.size;
 }
 
 ValuePlacement StackRegAlloc::Run(CHIR::Function* function) {

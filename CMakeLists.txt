@@ -48,13 +48,14 @@ add_library(CompilerFrontend
     src/Analysis/LivenessAnalysis.cpp
     src/Analysis/StackRegAlloc.cpp
     src/Analysis/ValueNumeration.cpp
-    src/Machine/ValueLocations.cpp
+    src/Machine/ValuePlacement.cpp
     src/Context/TypeRegistry/TypeRegistry.cpp
     src/Utils/BitSet.cpp
     src/Utils/TypeUtils.cpp
     src/FrontendBindings/CompilerFrontend.cpp
     src/Codegen/Runner.cpp
     src/Codegen/Function/CompileFunction.cpp
+    src/Codegen/Function/LowerSignature.cpp
     src/Context/FunctionContext.cpp
     src/Runtime/CangjieRuntime.cpp
     src/Runtime/CangjieRuntimeBindings.cpp
