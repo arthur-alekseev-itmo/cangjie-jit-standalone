@@ -1,6 +1,5 @@
 #pragma once
 
-#include "cangjie/CHIR/CHIR.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
 #include <vector>
 #include <optional>

@@ -48,6 +48,8 @@ add_library(CompilerFrontend
     src/Analysis/LivenessAnalysis.cpp
     src/Analysis/StackRegAlloc.cpp
     src/Analysis/ValueNumeration.cpp
+    src/Machine/ArgPlacement.cpp
+    src/Machine/CallingConvention.cpp
     src/Machine/ValuePlacement.cpp
     src/Context/TypeRegistry/TypeRegistry.cpp
     src/Utils/BitSet.cpp
