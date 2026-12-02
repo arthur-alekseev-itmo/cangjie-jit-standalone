@@ -1,0 +1,16 @@
+# Java-like layout for C++: attached braces, four-space indentation,
+# and a separate line for each argument or parameter when wrapping.
+BasedOnStyle: Google
+BreakBeforeBraces: Attach
+IndentWidth: 4
+ContinuationIndentWidth: 4
+AccessModifierOffset: -4
+ColumnLimit: 120
+UseTab: Never
+BinPackArguments: false
+BinPackParameters: false
+AllowAllArgumentsOnNextLine: false
+AllowAllParametersOfDeclarationOnNextLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
