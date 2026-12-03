@@ -6,12 +6,14 @@
 
 class CangjieRuntime {
 public:
-    explicit CangjieRuntime(const std::string& location) noexcept;
+    CangjieRuntime(const std::string& location, bool defaultStackGrowEnabled) noexcept;
     ~CangjieRuntime();
 
     CangjieRuntimeBindings* GetBindings();
+    bool IsStackGrowthEnabled() const noexcept;
 
 private:
     std::unique_ptr<CangjieRuntimeBindings> bindings;
+    bool stackGrowEnabled;
     void InitRuntime();
 };

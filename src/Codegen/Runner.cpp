@@ -9,7 +9,8 @@
 #include <cstdlib>
 
 Runner::Runner(const JitConfig config)
-    : context{CangjieRuntime(config.runtimePath), FunctionRegistry(), TypeRegistry(*config.builder), {}, asmjit::JitRuntime()} {
+    : context{CangjieRuntime(config.runtimePath, config.stackGrowEnabled), FunctionRegistry(),
+          TypeRegistry(*config.builder), {}, asmjit::JitRuntime()} {
 }
 
 int Runner::Run(std::vector<CHIR::Package*> packages) {

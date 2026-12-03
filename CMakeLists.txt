@@ -58,6 +58,12 @@ add_library(CompilerFrontend
     src/FrontendBindings/CompilerFrontend.cpp
     src/Codegen/Runner.cpp
     src/Codegen/Function/CompileFunction.cpp
+    src/Codegen/Function/SafepointRecorder.cpp
+    src/Codegen/Metadata/FunctionEncoding.cpp
+    src/Codegen/Metadata/ModuleEncoding.cpp
+    src/Codegen/Metadata/ReflectionEncoding.cpp
+    src/Codegen/Metadata/StackMapEncoding.cpp
+    src/Codegen/Metadata/TypeEncoding.cpp
     src/Machine/Lowering.cpp
     src/Context/FunctionContext.cpp
     src/Runtime/CangjieRuntime.cpp

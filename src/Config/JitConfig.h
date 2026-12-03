@@ -11,4 +11,6 @@ struct JitConfig {
     LoggingConfig log;
     RuntimePath runtimePath;
     CHIR::CHIRBuilder* builder;
+    // Must match the runtime and loaded AOT libraries before emitting stack maps.
+    bool stackGrowEnabled = true;
 };

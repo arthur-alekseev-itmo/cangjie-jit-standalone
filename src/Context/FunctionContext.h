@@ -1,11 +1,14 @@
 #pragma once
 
+#include "Codegen/Metadata/FunctionMetadata.h"
 #include "Machine/Lowering.h"
 #include "Machine/ValuePlacement.h"
 #include "Context/GlobalContext.h"
 #include "asmjit/core/codeholder.h"
 #include "asmjit/core/globals.h"
 #include "asmjit/x86/x86assembler.h"
+
+class Liveness;
 
 struct CodegenContext {
     asmjit::CodeHolder code;
@@ -27,4 +30,8 @@ struct FunctionContext {
     LabelCollection labels;
     LoweredSignature signature;
     std::optional<ValuePlacement> placement;
+    JitMetadata::FunctionMetadata metadata{};
+    // Borrowed from CompileFunction::Compile for the duration of code emission.
+    const ValueNumeration* numeration = nullptr;
+    Liveness* liveness = nullptr;
 };

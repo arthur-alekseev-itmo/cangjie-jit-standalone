@@ -1,0 +1,129 @@
+#include "Codegen/Metadata/NativeEncoding.h"
+
+#include <algorithm>
+
+namespace JitMetadata::Detail {
+
+static NativeAddress WriteGcLayout(NativeDataWriter& data, const GcLayout& layout, uint32_t size)
+{
+    if (layout.referenceOffsets.empty()) {
+        return {};
+    }
+    const auto last = *std::max_element(layout.referenceOffsets.begin(), layout.referenceOffsets.end());
+    for (auto offset : layout.referenceOffsets) {
+        if (offset % 8 != 0 || uint64_t(offset) + 8 > size) {
+            throw std::invalid_argument("GC bitmap reference outside or unaligned in type payload");
+        }
+    }
+    if (last / 8 < 63) {
+        uint64_t bitmap = uint64_t{1} << 63; // ShortGCTib tag.
+        for (auto offset : layout.referenceOffsets) {
+            bitmap |= uint64_t{1} << (offset / 8);
+        }
+        return {bitmap};
+    }
+    const auto count = last / 64 + 1;
+    std::vector<uint8_t> bitmap(count);
+    for (auto offset : layout.referenceOffsets) {
+        bitmap[offset / 64] |= 1u << ((offset / 8) % 8);
+    }
+    data.out.Align(4);
+    const auto start = data.out.Offset();
+    data.out.WriteLE(count);
+    data.out.Append(bitmap);
+    return LocalAddress(start);
+}
+
+static NativeAddress WriteInnerExtensions(NativeDataWriter& data, const std::vector<ExtensionIndex>& entries,
+    uint16_t inheritedCount)
+{
+    if (inheritedCount > entries.size() || inheritedCount >= 0x4000) {
+        throw std::invalid_argument("invalid inherited extension count");
+    }
+    return data.PointerArray(entries, [&](ExtensionIndex index) {
+        return LocalAddress(data.extensions.at(index.index));
+    }, true);
+}
+
+void WriteTypeInfo(NativeDataWriter& data, size_t at, const TypeInfo& record, NativeAddress reflection)
+{
+    if ((record.superclass && record.componentType) || (record.sourceGeneric && record.finalizer) ||
+        record.alignment == 0 || (record.alignment & (record.alignment - 1)) != 0) {
+        throw std::invalid_argument("invalid native TypeInfo operands");
+    }
+    data.Pointer(at, LocalAddress(data.String(record.name)));
+    data.out.PatchLE(at + 8, record.kind);
+    data.out.PatchLE(at + 9, record.flags);
+    data.out.PatchLE(at + 10, NativeCount<uint16_t>(record.fields.size()));
+    data.out.PatchLE(at + 12, record.size);
+    data.Pointer(at + 16, WriteGcLayout(data, record.gcLayout, record.size));
+    // UUID and mtable start at zero and are assigned by the runtime.
+    data.out.PatchLE(at + 28, NativeCount<uint8_t>(record.alignment));
+    data.out.PatchLE(at + 29, NativeCount<int8_t>(record.typeArguments.size()));
+    data.out.PatchLE(at + 30, record.inheritedExtensionCount);
+    if (!record.fields.empty()) {
+        const auto offsets = data.Reserve(4 * record.fields.size(), 4);
+        for (size_t i = 0; i < record.fields.size(); ++i) {
+            data.out.PatchLE(offsets + 4 * i, record.fields[i].offset);
+        }
+        data.Pointer(at + 32, LocalAddress(offsets));
+    }
+    data.Pointer(at + 40, record.sourceGeneric ? data.Resolve(*record.sourceGeneric) :
+        NativeAddress{record.finalizer.value_or(0)});
+    data.Pointer(at + 48, data.PointerArray(record.typeArguments, [&](const TypeRef& type) {
+        return data.Resolve(type);
+    }));
+    data.Pointer(at + 56, data.PointerArray(record.fields, [&](const FieldLayout& field) {
+        return data.Resolve(field.type);
+    }));
+    const auto& parent = record.componentType ? record.componentType : record.superclass;
+    if (parent) {
+        data.Pointer(at + 64, data.Resolve(*parent));
+    }
+    data.Pointer(at + 72, WriteInnerExtensions(data, record.innerExtensions, record.inheritedExtensionCount));
+    data.Pointer(at + 88, reflection);
+}
+
+void WriteTypeTemplate(NativeDataWriter& data, size_t at, const TypeTemplate& record, NativeAddress reflection)
+{
+    data.Pointer(at, LocalAddress(data.String(record.name)));
+    data.out.PatchLE(at + 8, record.kind);
+    data.out.PatchLE(at + 9, record.flags);
+    data.out.PatchLE(at + 10, NativeCount<uint16_t>(record.fieldTypeResolvers.size()));
+    data.out.PatchLE(at + 12, NativeCount<uint16_t>(record.parameters.size()));
+    data.Pointer(at + 16, data.PointerArray(record.fieldTypeResolvers, NativeDataWriter::CheckedExternal));
+    data.out.PatchLE(at + 24, uint64_t(record.superclassResolver.value_or(0)));
+    data.out.PatchLE(at + 32, uint64_t(record.finalizer.value_or(0)));
+    data.Pointer(at + 40, reflection);
+    data.Pointer(at + 48, WriteInnerExtensions(data, record.innerExtensions, record.inheritedExtensionCount));
+    data.out.PatchLE(at + 56, record.inheritedExtensionCount);
+}
+
+void WriteExtension(NativeDataWriter& data, size_t at, const ExtensionData& record)
+{
+    if ((record.typeArgumentCount == 0) != std::holds_alternative<TypeRef>(record.target)) {
+        throw std::invalid_argument("native extension target disagrees with argument count");
+    }
+    const auto* interfaceType = std::get_if<TypeRef>(&record.interfaceType);
+    data.out.PatchLE(at, record.typeArgumentCount);
+    data.out.PatchLE(at + 4, uint8_t(interfaceType != nullptr));
+    data.out.PatchLE(at + 5, uint8_t(record.direct ? 0x80 : 0));
+    data.out.PatchLE(at + 6, NativeCount<uint16_t>(record.methodSlots.size()));
+    data.Pointer(at + 8, data.Resolve(record.target));
+    data.Pointer(at + 16, interfaceType ? data.Resolve(*interfaceType) :
+        NativeDataWriter::CheckedExternal(std::get<CodeAddress>(record.interfaceType)));
+    data.out.PatchLE(at + 24, uint64_t(record.applicabilityCheck.value_or(0)));
+    data.Pointer(at + 32, data.PointerArray(record.methodSlots, [](CodeAddress entry) { return NativeAddress{entry}; }));
+}
+
+size_t WriteTypeExt(NativeDataWriter& data, const TypeExt& record)
+{
+    const auto at = data.Reserve(32, 16); // Header + one byte, rounded up to 16.
+    data.Pointer(at, data.Resolve(record.owner));
+    data.out.PatchLE(at + 8, record.version);
+    data.out.PatchLE<uint32_t>(at + 12, 17);
+    data.out.PatchLE(at + 16, uint8_t(record.canSkipDispatchRefresh));
+    return at;
+}
+
+} // namespace JitMetadata::Detail
