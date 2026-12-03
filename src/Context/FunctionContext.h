@@ -31,7 +31,6 @@ struct FunctionContext {
     const LoweredSignature& signature;
     ValuePlacement placement;
     JitMetadata::FunctionMetadata metadata{};
-    // Borrowed from CompileFunction::Compile for the duration of code emission.
     const ValueNumeration* numeration = nullptr;
     Liveness* liveness = nullptr;
 };

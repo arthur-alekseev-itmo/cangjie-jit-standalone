@@ -86,6 +86,14 @@ void CompileFunction::EmitEpilogue(FunctionContext* context) {
     EmitRestoreRegs(context);
 }
 
+void CompileFunction::EmitReturnStore(FunctionContext* context) {
+    // TODO
+}
+
+void CompileFunction::EmitRestoreRegs(FunctionContext* context) {
+    // TODO
+}
+
 void CompileFunction::EmitBody(FunctionContext* context) {
     // TODO
 }
