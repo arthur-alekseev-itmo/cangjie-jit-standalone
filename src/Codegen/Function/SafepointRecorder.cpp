@@ -47,7 +47,7 @@ void AddStackPointer(Safepoint& point, const Location& location, bool stackGrowt
 }
 
 void RecordParameter(FunctionContext& context, Safepoint& point, LowValID id, const LoweredParam& param, bool stackGrowth) {
-    const auto& location = context.placement->GetLocation(id);
+    const auto& location = context.placement.GetLocation(id);
     if (param.kind == LoweredParamKind::INDIRECT_RETURN) {
         AddStackPointer(point, location, stackGrowth);
         return;
@@ -58,7 +58,7 @@ void RecordParameter(FunctionContext& context, Safepoint& point, LowValID id, co
     const auto& type = *param.type;
     if (type.IsRef() && (TypeUtils::StripRef(&type)->IsStruct() || TypeUtils::StripRef(&type)->IsTuple())) {
         const auto* baseParam = context.numeration->GetValue(id + 1).param;
-        const auto base = RootLocation(context.placement->GetLocation(id + 1));
+        const auto base = RootLocation(context.placement.GetLocation(id + 1));
         point.heap.roots.push_back(base);
         point.heap.derived.push_back({base, RootLocation(location)});
         return;
@@ -78,7 +78,7 @@ void RecordParameter(FunctionContext& context, Safepoint& point, LowValID id, co
 
 void RecordLocal(FunctionContext& context, Safepoint& point, LowValID id, const CHIR::Type& type) {
     const auto& layout = context.global->types.Get(&type);
-    const auto& location = context.placement->GetLocation(id);
+    const auto& location = context.placement.GetLocation(id);
     for (auto leaf : layout.referenceOffsets) {
         point.heap.roots.push_back(RootLocation(location, *layout.size, leaf));
     }

@@ -10,28 +10,25 @@
 #include "Context/FunctionContext.h"
 #include "Analysis/ValueNumeration.h"
 #include "Analysis/RegAlloc.h"
-#include "JitAssert.h"
 
 namespace x86 = asmjit::x86;
 
 CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* function) {
+    const auto signature = LowerSignature(context->types).Run(*function);
+    auto numeration = ValueNumerator::Run(function, signature);
+    auto liveness = LivenessAnalysis::Run(&numeration, function);
+    auto interference = InterferenceGraphBuilder::Run(numeration, liveness);
 
     auto functionContext = FunctionContext {
         .function = function,
         .global = context,
         .codegen = CodegenContext(context),
         .labels = {},
-        .signature = LowerSignature(context->types).Run(*function),
-        .placement = std::nullopt,
+        .signature = signature,
+        .placement = StackRegAlloc(*context, numeration, interference).Run(function),
+        .numeration = &numeration,
+        .liveness = &liveness,
     };
-    auto numeration = ValueNumerator::Run(function, functionContext.signature);
-    auto liveness = LivenessAnalysis::Run(&numeration, function);
-    functionContext.numeration = &numeration;
-    functionContext.liveness = &liveness;
-    auto interference = InterferenceGraphBuilder::Run(numeration, liveness);
-    functionContext.placement.emplace(
-        StackRegAlloc(*context, numeration, interference).Run(function));
-
     functionContext.labels.entry = functionContext.codegen.assembler.newLabel();
     functionContext.labels.exit = functionContext.codegen.assembler.newLabel();
     
@@ -55,7 +52,7 @@ void CompileFunction::EmitPrologue(FunctionContext* context) {
     constexpr uint32_t STACK_GUARD_TLS_OFFSET = 5 * sizeof(uint64_t);
     constexpr uint32_t ENTRY_CHECK_FRAME_SIZE = 2 * sizeof(uint64_t);
     constexpr uint32_t ENTRY_CHECK_ADJUSTED_SIZE = ENTRY_CHECK_FRAME_SIZE + 2 * sizeof(uint64_t);
-    const auto rawStackSize = context->placement->GetStackSize();
+    const auto rawStackSize = context->placement.GetStackSize();
     const auto stackSize = AddressUtils::Align(rawStackSize, STACK_ALIGN);
     const auto frameReady = assembler.newLabel();
     assembler.lea(asmjit::x86::rax, asmjit::x86::ptr(asmjit::x86::rbp, -static_cast<int32_t>(stackSize)));
@@ -71,6 +68,14 @@ void CompileFunction::EmitPrologue(FunctionContext* context) {
     EmitArgumentStore(context);
 }
 
+void CompileFunction::EmitSaveRegs(FunctionContext* context) {
+    // TODO
+}
+
+void CompileFunction::EmitArgumentStore(FunctionContext* context) {
+    // TODO
+}
+
 void CompileFunction::EmitEpilogue(FunctionContext* context) {
     auto& assembler = context->codegen.assembler;
     assembler.bind(context->labels.exit);
@@ -81,11 +86,19 @@ void CompileFunction::EmitEpilogue(FunctionContext* context) {
     EmitRestoreRegs(context);
 }
 
+void CompileFunction::EmitBody(FunctionContext* context) {
+    // TODO
+}
 
 CodeAddress CompileFunction::CompileImpl(FunctionContext* context) {
     EmitPrologue(context);
     EmitBody(context);
     EmitEpilogue(context);
     return Publish(context);
+}
+
+CodeAddress CompileFunction::Publish(FunctionContext* context) {
+    // TODO
+    return 0;
 }
 
