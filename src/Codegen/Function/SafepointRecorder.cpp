@@ -127,4 +127,5 @@ void SafepointRecorder::RecordEntryStackGrow(FunctionContext* context) {
             point.stackPointers.push_back(RootLocation(placement.GetLocation(i)));
         }
     }
+    Append(*context, std::move(point));
 }
