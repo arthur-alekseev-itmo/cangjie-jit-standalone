@@ -7,6 +7,7 @@
 #include "Utils/AddressUtils.h"
 #include "asmjit/x86/x86operand.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
+#include "Diagnostics/ILogger.h"
 #include "Context/FunctionContext.h"
 #include "Analysis/ValueNumeration.h"
 #include "Analysis/RegAlloc.h"
@@ -29,6 +30,7 @@ CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* fun
         .numeration = &numeration,
         .liveness = &liveness,
     };
+    context->logger.LogFunctionAnalysis(function, &numeration, &liveness, &functionContext.placement);
     functionContext.labels.entry = functionContext.codegen.assembler.newLabel();
     functionContext.labels.exit = functionContext.codegen.assembler.newLabel();
     

@@ -7,10 +7,12 @@
 #include "cangjie/CHIR/IR/Package.h"
 #include "Function/CompileFunction.h"
 #include <cstdlib>
+#include <iostream>
 
 Runner::Runner(const JitConfig config)
-    : context{CangjieRuntime(config.runtimePath, config.stackGrowEnabled), FunctionRegistry(),
-          TypeRegistry(*config.builder), {}, asmjit::JitRuntime()} {
+    : logger(std::clog, config.log),
+      context{CangjieRuntime(config.runtimePath, config.stackGrowEnabled), FunctionRegistry(),
+          TypeRegistry(*config.builder), {}, asmjit::JitRuntime(), logger} {
 }
 
 int Runner::Run(std::vector<CHIR::Package*> packages) {

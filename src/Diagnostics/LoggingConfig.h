@@ -6,6 +6,7 @@ enum class FunctionLogLevel : uint8_t {
     NONE = 0,
     ASM = 1 << 0,
     METADATA = 1 << 1,
+    ANALYSIS = 1 << 2,
 };
 
 enum class LogLevel : uint8_t {

@@ -5,6 +5,8 @@
 #include "Context/FunctionRegistry/FunctionRegistry.h"
 #include "asmjit/asmjit.h"
 
+class ILogger;
+
 struct GlobalContext {
     CangjieRuntime runtime;
     FunctionRegistry functions;
@@ -12,4 +14,5 @@ struct GlobalContext {
 
     asmjit::JitAllocator::CreateParams asmjitAllocatorParams;
     asmjit::JitRuntime asmjitRuntime;
+    ILogger& logger;
 };
