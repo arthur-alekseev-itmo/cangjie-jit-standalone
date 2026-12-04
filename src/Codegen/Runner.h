@@ -11,7 +11,7 @@ using namespace Cangjie;
 class Runner {
 public:
     /// Create and confiure
-    explicit Runner(const JitConfig config);
+    explicit Runner(const JitConfig& config);
 
     /// Find and run main
     int Run(std::vector<CHIR::Package*> packages);

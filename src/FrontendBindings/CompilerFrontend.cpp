@@ -40,15 +40,6 @@ struct CompilationCleanup {
     }
 };
 
-Args TranslateArguments(int argc, char** argv) {
-    Args args;
-    args.reserve(static_cast<size_t>(argc));
-    for (int i = 0; i < argc; ++i) {
-        args.emplace_back(argv[i]);
-    }
-    return args;
-}
-
 Env TranslateEnv() {
     Env environment;
     for (char** entry = environ; entry && *entry; ++entry) {
@@ -71,10 +62,9 @@ std::string GetExecutablePath(const Args& args, const Env& env){
 }
 }
 
-std::vector<Cangjie::CHIR::Package*> CompilerFrontend::RunFrontend(int argc, char** argv) {
+std::vector<Cangjie::CHIR::Package*> CompilerFrontend::RunFrontend(const std::vector<std::string>& args) {
     state.reset();
 
-    const auto args = TranslateArguments(argc, argv);
     const auto environment = TranslateEnv();
     const auto executablePath = GetExecutablePath(args, environment);
     auto newState = std::make_unique<State>();

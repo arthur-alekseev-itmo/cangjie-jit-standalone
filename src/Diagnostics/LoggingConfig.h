@@ -23,5 +23,6 @@ enum class LogLevel : uint8_t {
 struct LoggingConfig {
     FunctionLogLevel functionLogLevel = FunctionLogLevel::NONE;
     LogLevel logLevel = LogLevel::OFF;
+    bool runtimeLoggingEnabled = false;
 };
 

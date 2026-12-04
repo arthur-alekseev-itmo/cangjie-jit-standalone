@@ -9,9 +9,10 @@
 #include <cstdlib>
 #include <iostream>
 
-Runner::Runner(const JitConfig config)
+Runner::Runner(const JitConfig& config)
     : logger(std::clog, config.log),
-      context{CangjieRuntime(config.runtimePath, config.stackGrowEnabled), FunctionRegistry(),
+      context{CangjieRuntime(config.runtimePath, config.stackGrowEnabled, config.log.runtimeLoggingEnabled),
+          FunctionRegistry(),
           TypeRegistry(*config.builder), {}, asmjit::JitRuntime(), logger} {
 }
 

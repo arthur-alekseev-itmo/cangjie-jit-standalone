@@ -56,6 +56,7 @@ add_library(CompilerFrontend
     src/Utils/BitSet.cpp
     src/Utils/TypeUtils.cpp
     src/FrontendBindings/CompilerFrontend.cpp
+    src/Config/JitConfig.cpp
     src/Diagnostics/StreamLogger.cpp
     src/Codegen/Runner.cpp
     src/Codegen/Function/CompileBlock.cpp

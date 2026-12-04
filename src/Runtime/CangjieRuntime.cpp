@@ -7,9 +7,11 @@
 #include <iostream>
 #include <dlfcn.h>
 
-CangjieRuntime::CangjieRuntime(const std::string& location, bool defaultStackGrowEnabled) noexcept
-    : stackGrowEnabled(defaultStackGrowEnabled)
-{
+CangjieRuntime::CangjieRuntime(
+    const std::string& location,
+    bool defaultStackGrowEnabled,
+    bool loggingEnabled
+) noexcept : stackGrowEnabled(defaultStackGrowEnabled) {
     if (const char* value = std::getenv("cjStackGrow")) {
         const std::string_view mode(value);
         if (mode == "1") {
@@ -34,11 +36,12 @@ CangjieRuntime::CangjieRuntime(const std::string& location, bool defaultStackGro
     }
  
     bindings = std::make_unique<CangjieRuntimeBindings>(lib);
-    InitRuntime();
+    InitRuntime(loggingEnabled);
 }
 
-void CangjieRuntime::InitRuntime() {
-    const auto param = RuntimeParam();
+void CangjieRuntime::InitRuntime(bool loggingEnabled) {
+    RuntimeParam param{};
+    param.logParam.logLevel = loggingEnabled ? RTLOG_VERBOSE : RTLOG_OFF;
     const auto initStatus = bindings->GetInitRuntime()(&param);
     JIT_ASSERT(initStatus == E_OK);
 }
