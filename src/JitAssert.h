@@ -22,5 +22,5 @@
 #endif
 
 #define JIT_FAIL(message) \
-    ::Cangjie::JIT::X86_64::ReportJitInvariantFailure(__FILE__, __LINE__, "false", message)
+    ReportJitInvariantFailure(__FILE__, __LINE__, "false", message)
 

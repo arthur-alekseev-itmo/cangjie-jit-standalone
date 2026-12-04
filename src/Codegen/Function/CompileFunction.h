@@ -1,14 +1,22 @@
 #pragma once
 
-#include "cangjie/CHIR/CHIR.h"
+#include "JitAssert.h"
 #include "Types.h"
 #include "Context/GlobalContext.h"
 #include "Context/FunctionContext.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
+#include "JitAssert.h"
 
 using namespace Cangjie;
 
-class CompileFunction {
+
+class EmissionErrorHandler final : public asmjit::ErrorHandler {
+    void handleError(asmjit::Error error, const char* message, asmjit::BaseEmitter*) override {
+        JIT_FAIL(message);
+    }
+};
+
+class CompileFunction final {
 public:
     /// Compiles a function and returns its absolute address
     CodeAddress Compile(GlobalContext* context, CHIR::Function* function);

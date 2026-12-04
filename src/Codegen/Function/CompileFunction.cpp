@@ -5,6 +5,7 @@
 #include "Codegen/RuntimeCalls.h"
 #include "Context/GlobalContext.h"
 #include "Utils/AddressUtils.h"
+#include "Utils/BinaryUtils.h"
 #include "asmjit/x86/x86operand.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
 #include "Diagnostics/ILogger.h"
@@ -13,6 +14,12 @@
 #include "Analysis/RegAlloc.h"
 
 namespace x86 = asmjit::x86;
+
+constexpr size_t METADATA_PREFIX_SIZE = sizeof(int32_t);
+constexpr uint32_t STACK_ALIGN = 16;
+constexpr uint32_t STACK_GUARD_TLS_OFFSET = 5 * sizeof(uint64_t);
+constexpr uint32_t ENTRY_CHECK_FRAME_SIZE = 2 * sizeof(uint64_t);
+constexpr uint32_t ENTRY_CHECK_ADJUSTED_SIZE = ENTRY_CHECK_FRAME_SIZE + 2 * sizeof(uint64_t);
 
 CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* function) {
     const auto signature = LowerSignature(context->types).Run(*function);
@@ -30,10 +37,12 @@ CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* fun
         .numeration = &numeration,
         .liveness = &liveness,
     };
-    context->logger.LogFunctionAnalysis(function, &numeration, &liveness, &functionContext.placement);
+    auto errorHandler = EmissionErrorHandler();
+    functionContext.codegen.code.setErrorHandler(&errorHandler);
     functionContext.labels.entry = functionContext.codegen.assembler.newLabel();
     functionContext.labels.exit = functionContext.codegen.assembler.newLabel();
-    
+
+    context->logger.LogFunctionAnalysis(function, &numeration, &liveness, &functionContext.placement);
     return CompileImpl(&functionContext);
 }
 
@@ -50,12 +59,9 @@ void CompileFunction::EmitPrologue(FunctionContext* context) {
     assembler.bind(marker);
 
     // Request stack
-    constexpr uint32_t STACK_ALIGN = 16;
-    constexpr uint32_t STACK_GUARD_TLS_OFFSET = 5 * sizeof(uint64_t);
-    constexpr uint32_t ENTRY_CHECK_FRAME_SIZE = 2 * sizeof(uint64_t);
-    constexpr uint32_t ENTRY_CHECK_ADJUSTED_SIZE = ENTRY_CHECK_FRAME_SIZE + 2 * sizeof(uint64_t);
     const auto rawStackSize = context->placement.GetStackSize();
     const auto stackSize = AddressUtils::Align(rawStackSize, STACK_ALIGN);
+    context->metadata.stackMap.frameSize = static_cast<uint32_t>(stackSize);
     const auto frameReady = assembler.newLabel();
     assembler.lea(asmjit::x86::rax, asmjit::x86::ptr(asmjit::x86::rbp, -static_cast<int32_t>(stackSize)));
     assembler.cmp(asmjit::x86::rax, asmjit::x86::qword_ptr(asmjit::x86::r15, STACK_GUARD_TLS_OFFSET));
@@ -65,6 +71,7 @@ void CompileFunction::EmitPrologue(FunctionContext* context) {
     SafepointRecorder::RecordEntryStackGrow(context);
     assembler.add(x86::rsp, ENTRY_CHECK_FRAME_SIZE - sizeof(uint64_t));
     assembler.bind(frameReady);
+    assembler.sub(x86::rsp, stackSize - sizeof(uint64_t));
 
     EmitSaveRegs(context);
     EmitArgumentStore(context);
@@ -81,11 +88,11 @@ void CompileFunction::EmitArgumentStore(FunctionContext* context) {
 void CompileFunction::EmitEpilogue(FunctionContext* context) {
     auto& assembler = context->codegen.assembler;
     assembler.bind(context->labels.exit);
-    assembler.push(x86::rbp);
-    assembler.mov(x86::rbp, x86::rsp);
-
     EmitReturnStore(context);
     EmitRestoreRegs(context);
+    assembler.mov(x86::rsp, x86::rbp);
+    assembler.pop(x86::rbp);
+    assembler.ret();
 }
 
 void CompileFunction::EmitReturnStore(FunctionContext* context) {
@@ -101,6 +108,7 @@ void CompileFunction::EmitBody(FunctionContext* context) {
 }
 
 CodeAddress CompileFunction::CompileImpl(FunctionContext* context) {
+    context->codegen.assembler.embedUInt32(0);
     EmitPrologue(context);
     EmitBody(context);
     EmitEpilogue(context);
@@ -108,7 +116,24 @@ CodeAddress CompileFunction::CompileImpl(FunctionContext* context) {
 }
 
 CodeAddress CompileFunction::Publish(FunctionContext* context) {
-    // TODO
-    return 0;
+    auto& assembler = context->codegen.assembler;
+    auto& metadata = context->metadata;
+    const auto codeEnd = assembler.offset();
+    metadata.codeSize = static_cast<uint32_t>(BinaryUtils::Relative32(METADATA_PREFIX_SIZE, codeEnd));
+
+    assembler.align(asmjit::AlignMode::kData, METADATA_PREFIX_SIZE);
+    const auto link = BinaryUtils::Relative32(0, assembler.offset());
+    const auto descriptor = metadata.Serialize(context->global->runtime.IsStackGrowthEnabled(), {});
+    assembler.embed(descriptor.data(), descriptor.size());
+
+    const auto imageEnd = assembler.offset();
+    assembler.setOffset(0);
+    assembler.embedUInt32(static_cast<uint32_t>(link));
+    assembler.setOffset(imageEnd);
+
+    void* base = nullptr;
+    context->global->asmjitRuntime.add(&base, &context->codegen.code);
+    metadata.entry = reinterpret_cast<CodeAddress>(base) + METADATA_PREFIX_SIZE;
+    return metadata.entry;
 }
 

@@ -39,7 +39,7 @@ void StackRegAlloc::TryPlaceValue(const LoweredValue& value) {
 
 ValuePlacement StackRegAlloc::Run(CHIR::Function*) {
     stackLayout.clear();
-    stackTop = 0;
+    stackTop = sizeof(uint64_t);
     std::vector<Location> locations;
     locations.reserve(numeration.GetValueCount());
     for (LowValID id = 0; id < numeration.GetValueCount(); id++) {
