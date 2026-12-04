@@ -37,6 +37,6 @@ private:
     void EmitEpilogue(FunctionContext* context);
     /// Emit the actual function body
     void EmitBody(FunctionContext* context);
-    /// Move function return value into function's return address
+    /// Load the direct return object's frame slot into the ABI result register.
     void EmitReturnStore(FunctionContext* context);
 };

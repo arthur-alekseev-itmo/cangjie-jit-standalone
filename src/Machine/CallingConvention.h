@@ -6,4 +6,5 @@
 class SystemVCallingConvention final {
 public:
     static ArgPlacement GetPlacement(const LoweredSignature& sig);
+    static OperandWidth GetOperandWidth(uint32_t bitWidth);
 };

@@ -8,7 +8,7 @@
 JitConfig GetConfig(CHIR::CHIRBuilder& builder) {
     const auto config = JitConfig {
         .log = LoggingConfig {
-            .functionLogLevel = FunctionLogLevel::ANALYSIS,
+            .functionLogLevel = FunctionLogLevel::ANALYSIS | FunctionLogLevel::ASM,
             .logLevel = LogLevel::OFF
         },
         .runtimePath = "libcangjie-runtime.so",

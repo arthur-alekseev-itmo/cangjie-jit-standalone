@@ -1,11 +1,15 @@
 #include "CompileFunction.h"
+#include <unordered_map>
+#include "Codegen/Function/CompileBlock.h"
 #include "SafepointRecorder.h"
 #include "Analysis/InterferenceGraph.h"
 #include "Analysis/LivenessAnalysis.h"
 #include "Codegen/RuntimeCalls.h"
 #include "Context/GlobalContext.h"
+#include "Machine/CallingConvention.h"
 #include "Utils/AddressUtils.h"
 #include "Utils/BinaryUtils.h"
+#include "asmjit/core/operand.h"
 #include "asmjit/x86/x86operand.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
 #include "Diagnostics/ILogger.h"
@@ -23,6 +27,7 @@ constexpr uint32_t ENTRY_CHECK_ADJUSTED_SIZE = ENTRY_CHECK_FRAME_SIZE + 2 * size
 
 CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* function) {
     const auto signature = LowerSignature(context->types).Run(*function);
+    // TODO: Calculate lowered values for calls that need Boxing
     auto numeration = ValueNumerator::Run(function, signature);
     auto liveness = LivenessAnalysis::Run(&numeration, function);
     auto interference = InterferenceGraphBuilder::Run(numeration, liveness);
@@ -33,6 +38,7 @@ CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* fun
         .codegen = CodegenContext(context),
         .labels = {},
         .signature = signature,
+        .argumentLocations = SystemVCallingConvention::GetPlacement(signature),
         .placement = StackRegAlloc(*context, numeration, interference).Run(function),
         .numeration = &numeration,
         .liveness = &liveness,
@@ -43,6 +49,7 @@ CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* fun
     functionContext.labels.exit = functionContext.codegen.assembler.newLabel();
 
     context->logger.LogFunctionAnalysis(function, &numeration, &liveness, &functionContext.placement);
+    context->logger.ConfigureAsmJitLog(functionContext.codegen.code, function);
     return CompileImpl(&functionContext);
 }
 
@@ -81,10 +88,6 @@ void CompileFunction::EmitSaveRegs(FunctionContext* context) {
     // TODO
 }
 
-void CompileFunction::EmitArgumentStore(FunctionContext* context) {
-    // TODO
-}
-
 void CompileFunction::EmitEpilogue(FunctionContext* context) {
     auto& assembler = context->codegen.assembler;
     assembler.bind(context->labels.exit);
@@ -95,16 +98,18 @@ void CompileFunction::EmitEpilogue(FunctionContext* context) {
     assembler.ret();
 }
 
-void CompileFunction::EmitReturnStore(FunctionContext* context) {
-    // TODO
-}
-
 void CompileFunction::EmitRestoreRegs(FunctionContext* context) {
     // TODO
 }
 
 void CompileFunction::EmitBody(FunctionContext* context) {
-    // TODO
+    auto& assembler = context->codegen.assembler;
+    const auto entryBlock = context->function->GetEntryBlock();
+    assembler.jmp(context->labels.GetBlockLabel(assembler, entryBlock));
+
+    for (const auto block : context->function->GetBody()->GetAllBlocks()) {
+        CompileBlock().Compile(context, block);
+    }
 }
 
 CodeAddress CompileFunction::CompileImpl(FunctionContext* context) {

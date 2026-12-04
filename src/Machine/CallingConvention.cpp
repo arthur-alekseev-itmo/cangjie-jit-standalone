@@ -14,19 +14,8 @@ constexpr size_t SIMD_REGISTER_COUNT = 8;
 constexpr size_t STACK_SLOT_SIZE = sizeof(uint64_t);
 constexpr size_t STACK_ALIGNMENT = 16;
 
-OperandWidth GetWidth(uint32_t bitWidth) {
-    switch (bitWidth) {
-        case 1:
-        case 8: return OperandWidth::BYTE;
-        case 16: return OperandWidth::WORD;
-        case 32: return OperandWidth::DWORD;
-        case 64: return OperandWidth::QWORD;
-        default: JIT_ASSERT(false); return OperandWidth::QWORD;
-    }
-}
-
 Location PlaceParameter(const LoweredType& type, size_t& gpIndex, size_t& simdIndex, size_t& stackIndex) {
-    const auto width = GetWidth(type.bitWidth);
+    const auto width = SystemVCallingConvention::GetOperandWidth(type.bitWidth);
     if (type.kind == LoweredParamTypeKind::FLOAT) {
         if (simdIndex < SIMD_REGISTER_COUNT) {
             return Location::SimdRegister(simdIndex++, width);
@@ -39,13 +28,24 @@ Location PlaceParameter(const LoweredType& type, size_t& gpIndex, size_t& simdIn
 }
 
 Location PlaceReturn(const LoweredType& type) {
-    const auto width = GetWidth(type.bitWidth);
+    const auto width = SystemVCallingConvention::GetOperandWidth(type.bitWidth);
     if (type.kind == LoweredParamTypeKind::FLOAT) {
         return Location::SimdRegister(0, width);
     }
     return Location::GpRegister(0, GPRegisterType::RAX, width);
 }
 } // namespace
+
+OperandWidth SystemVCallingConvention::GetOperandWidth(uint32_t bitWidth) {
+    switch (bitWidth) {
+        case 1:
+        case 8: return OperandWidth::BYTE;
+        case 16: return OperandWidth::WORD;
+        case 32: return OperandWidth::DWORD;
+        case 64: return OperandWidth::QWORD;
+        default: JIT_FAIL("unsupported ABI operand width");
+    }
+}
 
 ArgPlacement SystemVCallingConvention::GetPlacement(const LoweredSignature& sig) {
     size_t stackIndex = 0;

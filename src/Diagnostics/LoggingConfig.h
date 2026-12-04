@@ -9,6 +9,10 @@ enum class FunctionLogLevel : uint8_t {
     ANALYSIS = 1 << 2,
 };
 
+constexpr FunctionLogLevel operator|(FunctionLogLevel left, FunctionLogLevel right) noexcept {
+    return static_cast<FunctionLogLevel>(static_cast<uint8_t>(left) | static_cast<uint8_t>(right));
+}
+
 enum class LogLevel : uint8_t {
     OFF = 0,
     ERROR = 1,

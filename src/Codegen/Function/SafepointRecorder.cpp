@@ -3,7 +3,6 @@
 #include "Analysis/Liveness.h"
 #include "Context/FunctionContext.h"
 #include "JitAssert.h"
-#include "Machine/CallingConvention.h"
 #include "Utils/TypeUtils.h"
 
 #include <limits>
@@ -111,7 +110,7 @@ void SafepointRecorder::RecordEntryStackGrow(FunctionContext* context) {
         return;
     }
     
-    const auto placement = SystemVCallingConvention::GetPlacement(context->signature);
+    const auto& placement = context->argumentLocations;
     const auto& params = context->signature.params;
     for (size_t i = 0; i < params.size(); ++i) {
         const auto& param = params[i];
