@@ -9,14 +9,3 @@ CodegenContext::CodegenContext(GlobalContext* globalContext) : code(asmjit::Code
     code.init(globalContext->asmjitRuntime.environment());
     error = code.attach(&assembler);
 }
-
-asmjit::Label LabelCollection::GetBlockLabel(asmjit::x86::Assembler& assembler, CHIR::Block* block) {
-    auto found = blocks.find(block);
-    if (found != blocks.end()) {
-        return found->second;
-    }
-
-    auto label = assembler.newLabel();
-    blocks.emplace(block, label);
-    return label;
-}

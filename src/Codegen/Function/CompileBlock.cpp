@@ -1,18 +1,14 @@
 #include "CompileBlock.h"
 #include "Context/FunctionContext.h"
-#include "cangjie/CHIR/IR/Expression/Expression.h"
-#include "cangjie/CHIR/IR/Value/Value.h"
 
-void CompileBlock::Compile(FunctionContext* context, CHIR::Block* block) {
-    auto& assembler = context->codegen.assembler;
-    const auto label = context->labels.GetBlockLabel(assembler, block);
-    assembler.bind(label);
+void CompileBlock::Compile(FunctionContext* context, LoweredBlockID id, const LoweredBlock& block) {
+    context->codegen.assembler.bind(context->labels.blocks[id]);
 
-    for (auto expr : block->GetExpressions()) {
-        CompileExpression(context, expr);
+    for (const auto& instruction : block.instructions) {
+        CompileExpression(context, instruction);
     }
 }
 
-void CompileBlock::CompileExpression(FunctionContext* context, CHIR::Expression* block) {
+void CompileBlock::CompileExpression(FunctionContext*, const LoweredInstruction&) {
     // TODO
 }

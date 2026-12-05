@@ -51,7 +51,7 @@ CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* fun
 
     context->logger.LogFunctionAnalysis(function, body, &numeration, &liveness, &functionContext.placement);
     context->logger.ConfigureAsmJitLog(functionContext.codegen.code, function);
-    return CompileImpl(&functionContext);
+    return CompileImpl(&functionContext, body);
 }
 
 void CompileFunction::EmitPrologue(FunctionContext* context) {
@@ -103,20 +103,25 @@ void CompileFunction::EmitRestoreRegs(FunctionContext* context) {
     // TODO
 }
 
-void CompileFunction::EmitBody(FunctionContext* context) {
+void CompileFunction::EmitBody(FunctionContext* context, const LoweredFunctionBody& body) {
     auto& assembler = context->codegen.assembler;
-    const auto entryBlock = context->function->GetEntryBlock();
-    assembler.jmp(context->labels.GetBlockLabel(assembler, entryBlock));
+    auto& labels = context->labels.blocks;
+    labels.reserve(body.blocks.size());
+    for (LoweredBlockID id = 0; id < body.blocks.size(); ++id) {
+        labels.push_back(assembler.newLabel());
+    }
+    assembler.jmp(labels[body.entrypoint]);
 
-    for (const auto block : context->function->GetBody()->GetAllBlocks()) {
-        CompileBlock().Compile(context, block);
+    CompileBlock compiler;
+    for (LoweredBlockID id = 0; id < body.blocks.size(); ++id) {
+        compiler.Compile(context, id, body.blocks[id]);
     }
 }
 
-CodeAddress CompileFunction::CompileImpl(FunctionContext* context) {
+CodeAddress CompileFunction::CompileImpl(FunctionContext* context, const LoweredFunctionBody& body) {
     context->codegen.assembler.embedUInt32(0);
     EmitPrologue(context);
-    EmitBody(context);
+    EmitBody(context, body);
     EmitEpilogue(context);
     return Publish(context);
 }

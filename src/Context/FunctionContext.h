@@ -1,6 +1,6 @@
 #pragma once
 
-#include <unordered_map>
+#include <vector>
 #include "Codegen/Metadata/FunctionMetadata.h"
 #include "Machine/ArgPlacement.h"
 #include "Machine/Lowering/Lowering.h"
@@ -23,11 +23,9 @@ struct CodegenContext {
 };
 
 struct LabelCollection {
-    std::unordered_map<CHIR::Block*, asmjit::Label> blocks;
+    std::vector<asmjit::Label> blocks; // Indexed by LoweredBlockID.
     asmjit::Label entry;
     asmjit::Label exit;
-
-    asmjit::Label GetBlockLabel(asmjit::x86::Assembler& assembler, CHIR::Block* block);
 };
 
 struct FunctionContext {

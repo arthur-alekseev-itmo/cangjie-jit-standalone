@@ -5,6 +5,7 @@
 #include "Context/GlobalContext.h"
 #include "Context/FunctionContext.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
+#include "Machine/Lowering/LoweredInstruction.h"
 #include "JitAssert.h"
 
 using namespace Cangjie;
@@ -22,7 +23,7 @@ public:
     CodeAddress Compile(GlobalContext* context, CHIR::Function* function);
 
 private:
-    CodeAddress CompileImpl(FunctionContext* context);
+    CodeAddress CompileImpl(FunctionContext* context, const LoweredFunctionBody& body);
     CodeAddress Publish(FunctionContext* context);
 
     /// Save all used callee-saved registers onto the stack
@@ -36,7 +37,7 @@ private:
     /// Emit function epilogue
     void EmitEpilogue(FunctionContext* context);
     /// Emit the actual function body
-    void EmitBody(FunctionContext* context);
+    void EmitBody(FunctionContext* context, const LoweredFunctionBody& body);
     /// Load the direct return object's frame slot into the ABI result register.
     void EmitReturnStore(FunctionContext* context);
 };

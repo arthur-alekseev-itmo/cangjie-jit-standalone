@@ -1,15 +1,13 @@
 #pragma once
 
-#include "Context/FunctionContext.h"
-#include "cangjie/CHIR/IR/Expression/Expression.h"
-#include "cangjie/CHIR/IR/Value/Value.h"
+#include "Machine/Lowering/LoweredInstruction.h"
 
-using namespace Cangjie;
+struct FunctionContext;
 
 class CompileBlock final {
 public:
-    void Compile(FunctionContext* contenxt, CHIR::Block* block);
+    void Compile(FunctionContext* context, LoweredBlockID id, const LoweredBlock& block);
 
 private:
-    void CompileExpression(FunctionContext* context, CHIR::Expression* expression);
+    void CompileExpression(FunctionContext* context, const LoweredInstruction& instruction);
 };
