@@ -18,7 +18,7 @@ struct FrameObject {
 class IRegAlloc {
 public:
     virtual ~IRegAlloc() = default;
-    virtual ValuePlacement Run(CHIR::Function* function) = 0;
+    virtual ValuePlacement Run(const LoweredFunctionBody& body) = 0;
 };
 
 class StackRegAlloc final : public IRegAlloc {
@@ -29,7 +29,7 @@ public:
         InterferenceGraph& interference
     ) : context(context), numeration(numeration), interference(interference) {}
 
-    ValuePlacement Run(CHIR::Function* function) override;
+    ValuePlacement Run(const LoweredFunctionBody& body) override;
 
 private:
     GlobalContext& context;

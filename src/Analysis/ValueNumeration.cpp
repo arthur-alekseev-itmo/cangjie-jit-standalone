@@ -2,7 +2,6 @@
 #include "JitAssert.h"
 #include "ValueNumeration.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
-#include "cangjie/CHIR/Utils/CHIRCasting.h"
 
 ValueNumeration::ValueNumeration(const LoweredSignature& signature, std::vector<LoweredValue> numberedValues,
     LowValID parameterCount)
@@ -53,12 +52,9 @@ LowValID ValueNumeration::GetValueCount() const noexcept {
     return _endOffset - _parameterOffset;
 }
 
-ValueNumeration ValueNumerator::Run(const CHIR::Function* function, const LoweredSignature& signature) {
-    auto body = function->GetBody();
-    JIT_ASSERT(body != nullptr);
-
+ValueNumeration ValueNumerator::Run(const LoweredFunctionBody& body, const LoweredSignature& signature) {
     std::vector<LoweredValue> numberedValues;
-    numberedValues.reserve(signature.params.size() + function->GetExpressionsNum());
+    numberedValues.reserve(signature.params.size() + body.values.size());
     for (const auto& param : signature.params) {
         numberedValues.push_back(LoweredValue {
             .kind = LoweredValueKind::PARAM,
@@ -67,26 +63,13 @@ ValueNumeration ValueNumerator::Run(const CHIR::Function* function, const Lowere
         });
     }
 
-    auto blocks = body->GetBlocks();
-    for (size_t blockIndex = 0; blockIndex < blocks.size(); ++blockIndex) {
-        auto block = blocks[blockIndex];
-        if (block->GetFuncOrLambdaBody() != body) {
-            continue;
-        }
-        for (auto expression : block->GetExpressions()) {
-            if (auto result = expression->GetResult(); result != nullptr) {
-                numberedValues.push_back(LoweredValue {
-                    .kind = LoweredValueKind::LOCAL,
-                    .value = result,
-                    .param = nullptr,
-                });
-            }
-            if (!Cangjie::Is<CHIR::Lambda>(expression)) {
-                for (auto group : expression->GetBlockGroups()) {
-                    auto nestedBlocks = group->GetBlocks();
-                    blocks.insert(blocks.end(), nestedBlocks.begin(), nestedBlocks.end());
-                }
-            }
+    for (auto* value : body.values) {
+        if (!value->IsParameter()) {
+            numberedValues.push_back(LoweredValue {
+                .kind = LoweredValueKind::LOCAL,
+                .value = value,
+                .param = nullptr,
+            });
         }
     }
 

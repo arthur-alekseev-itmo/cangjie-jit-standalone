@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Machine/Lowering/Lowering.h"
+#include "Machine/Lowering/LoweredInstruction.h"
 #include "Types.h"
 
 using namespace Cangjie;
@@ -30,6 +31,6 @@ private:
 class ValueNumerator final {
 public:
     explicit ValueNumerator() = delete;
-    static ValueNumeration Run(const CHIR::Function* function, const LoweredSignature& signature);
+    static ValueNumeration Run(const LoweredFunctionBody& body, const LoweredSignature& signature);
 };
 

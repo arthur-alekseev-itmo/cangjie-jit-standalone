@@ -37,15 +37,28 @@ void StackRegAlloc::TryPlaceValue(const LoweredValue& value) {
     stackTop = offset + size;
 }
 
-ValuePlacement StackRegAlloc::Run(CHIR::Function*) {
+ValuePlacement StackRegAlloc::Run(const LoweredFunctionBody& body) {
     stackLayout.clear();
     stackTop = sizeof(uint64_t);
     std::vector<Location> locations;
     locations.reserve(numeration.GetValueCount());
-    for (LowValID id = 0; id < numeration.GetValueCount(); id++) {
+    const auto place = [&](LowValID id) {
+        JIT_CHECKED(id == locations.size());
         TryPlaceValue(numeration.GetValue(id));
         locations.push_back(Location::Stack(stackLayout.back().offset));
+    };
+    for (LowValID id = 0; id < numeration.GetLocalOffset(); ++id) {
+        place(id);
     }
+    // LowerBody assigns local IDs in block/instruction definition order.
+    for (const auto& block : body.blocks) {
+        for (const auto& instruction : block.instructions) {
+            for (auto def : instruction.defs) {
+                place(numeration.GetId(body.values[def]));
+            }
+        }
+    }
+    JIT_CHECKED(locations.size() == numeration.GetValueCount());
     return ValuePlacement(numeration, std::move(locations), stackTop);
 }
 
