@@ -3,7 +3,7 @@
 #include <unordered_map>
 #include "Codegen/Metadata/FunctionMetadata.h"
 #include "Machine/ArgPlacement.h"
-#include "Machine/Lowering.h"
+#include "Machine/Lowering/Lowering.h"
 #include "Machine/ValuePlacement.h"
 #include "Context/GlobalContext.h"
 #include "asmjit/core/codeholder.h"

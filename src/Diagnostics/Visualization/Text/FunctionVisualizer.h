@@ -2,6 +2,7 @@
 
 #include "PrettyPrint.h"
 #include "Analysis/Liveness.h"
+#include "Machine/Lowering/LoweredInstruction.h"
 #include "Machine/ValuePlacement.h"
 #include "cangjie/CHIR/Utils/CHIRCasting.h"
 
@@ -22,6 +23,27 @@ inline void WriteSpaces(std::ostream& out, size_t count) {
 inline const char* LiveColor(LowValID id, bool color) {
     constexpr const char* colors[] = {"\033[36m", "\033[33m", "\033[35m", "\033[32m", "\033[34m", "\033[31m"};
     return color ? colors[id % (sizeof(colors) / sizeof(*colors))] : "";
+}
+
+inline std::string InstructionText(const CHIR::Expression& expression) {
+    auto text = expression.ToString(0);
+    // CHIR appends child bodies; they are rendered in separate blocks.
+    if (const auto newline = text.find('\n'); newline != std::string::npos) {
+        text.resize(newline);
+    }
+    return text;
+}
+
+template <typename Range, typename PrintElement>
+inline void PrintList(std::ostream& out, const Range& values, PrintElement print_element) {
+    out << '[';
+    for (size_t i = 0; i < values.size(); ++i) {
+        if (i != 0) {
+            out << ", ";
+        }
+        print_element(out, values[i]);
+    }
+    out << ']';
 }
 } // namespace Detail
 
@@ -50,12 +72,7 @@ inline void PrintFunction(std::ostream& out, const CHIR::Function& function, Liv
         }
         rows.push_back({block->GetIdentifier() + ':', {}});
         for (auto* expression : block->GetExpressions()) {
-            auto instruction = expression->ToString(0);
-            // CHIR appends child bodies to the instruction. They get separate rows below.
-            if (const auto newline = instruction.find('\n'); newline != std::string::npos) {
-                instruction.resize(newline);
-            }
-            instruction.insert(0, "  ");
+            auto instruction = "  " + Detail::InstructionText(*expression);
             instructionWidth = std::max(instructionWidth, instruction.size());
             auto live = liveness.GetLiveBefore(expression);
             live.UnionWith(liveness.GetLiveAfter(expression));
@@ -98,6 +115,30 @@ inline void PrintFunction(std::ostream& out, const CHIR::Function& function, Liv
             out << reset;
         }
         out << '\n';
+    }
+}
+
+inline void PrintLoweredBody(std::ostream& out, const LoweredFunctionBody& body) {
+    const auto print_block = [](std::ostream& stream, LoweredBlockID id) { stream << 'b' << id; };
+    const auto print_value = [](std::ostream& stream, LowValID id) { stream << '%' << id; };
+    out << "  lowered body (body-local value IDs): entry=b" << body.entrypoint << '\n';
+    for (LoweredBlockID id = 0; id < body.blocks.size(); ++id) {
+        const auto& block = body.blocks[id];
+        out << "    b" << id << ": preds=";
+        Detail::PrintList(out, block.predecessors, print_block);
+        out << " succs=";
+        Detail::PrintList(out, block.successors, print_block);
+        out << '\n';
+        for (const auto& instruction : block.instructions) {
+            out << "      " << Detail::InstructionText(*instruction.instruction) << "  defs=";
+            Detail::PrintList(out, instruction.defs, print_value);
+            out << " uses=";
+            Detail::PrintList(out, instruction.uses, print_value);
+            out << " clobbers=";
+            Detail::PrintList(out, instruction.clobbers,
+                [](std::ostream& stream, const Location& location) { Print(stream, location); });
+            out << '\n';
+        }
     }
 }
 } // namespace Diagnostics::Visualization::Text

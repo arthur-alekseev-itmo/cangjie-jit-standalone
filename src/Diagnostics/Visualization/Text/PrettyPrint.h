@@ -2,7 +2,7 @@
 
 #include "Context/TypeRegistry/TypeLayout.h"
 #include "Machine/ArgPlacement.h"
-#include "Machine/Lowering.h"
+#include "Machine/Lowering/Lowering.h"
 
 #include <ostream>
 

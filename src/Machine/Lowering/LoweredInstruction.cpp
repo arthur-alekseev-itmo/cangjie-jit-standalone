@@ -1,0 +1,229 @@
+#include "LoweredInstruction.h"
+
+#include "JitAssert.h"
+#include "cangjie/CHIR/IR/Expression/Terminator.h"
+#include "cangjie/CHIR/IR/Value/Value.h"
+#include "cangjie/CHIR/Utils/CHIRCasting.h"
+
+#include <algorithm>
+#include <unordered_map>
+#include <utility>
+
+namespace {
+using namespace Cangjie;
+
+const std::vector<GPRegisterType> CLOBBERED_REGS = {
+    GPRegisterType::RAX, GPRegisterType::RCX, GPRegisterType::RDX, GPRegisterType::RSI,
+    GPRegisterType::RDI, GPRegisterType::R8, GPRegisterType::R9, GPRegisterType::R10, GPRegisterType::R11
+};
+
+bool HasCallClobbers(const CHIR::Expression& instruction) {
+    using Kind = CHIR::ExprKind;
+    switch (instruction.GetExprKind()) {
+        case Kind::APPLY:
+        case Kind::TRY_APPLY:
+        case Kind::INVOKE:
+        case Kind::TRY_INVOKE:
+        case Kind::INVOKESTATIC:
+        case Kind::TRY_INVOKESTATIC:
+            return true;
+        case Kind::ALLOCATE:
+        case Kind::TRY_ALLOCATE:
+            return static_cast<const CHIR::AllocateBase&>(instruction).GetType()->IsClass();
+        case Kind::START_REGION:
+        case Kind::END_REGION:
+        case Kind::RAISE_EXCEPTION:
+        case Kind::RAW_ARRAY_ALLOCATE:
+        case Kind::TRY_RAW_ARRAY_ALLOCATE:
+            return true;
+        default:
+            return false;
+    }
+}
+
+std::vector<Location> CallClobbers() {
+    std::vector<Location> clobbers;
+    clobbers.reserve(25);
+    for (auto reg : CLOBBERED_REGS) {
+        clobbers.push_back(Location::GpRegister(static_cast<size_t>(reg), reg, OperandWidth::QWORD));
+    }
+    for (size_t reg = 0; reg < 16; ++reg) {
+        clobbers.push_back(Location::SimdRegister(reg, OperandWidth::QWORD));
+    }
+    return clobbers;
+}
+
+struct GroupExit {
+    std::vector<LoweredBlockID> successors;
+    CHIR::Value* condition = nullptr;
+};
+
+class BodyLowering {
+public:
+    LoweredFunctionBody Run(const CHIR::Function& function);
+
+private:
+    LowValID Number(const CHIR::Value* value);
+    void CollectBlocks(const CHIR::BlockGroup& body);
+    LoweredBlockID Entry(const CHIR::BlockGroup* group) const;
+    void Connect(LoweredBlockID from, LoweredBlockID to);
+    void ConnectLoop(LoweredBlockID id, CHIR::ForIn& loop);
+    void ConnectSuccessors();
+    void AddUse(LoweredInstruction& instruction, const CHIR::Value* value);
+    void LowerInstructionInputs(LoweredBlockID id, LoweredInstruction& instruction, const CHIR::Value* return_value);
+
+    LoweredFunctionBody lowered{};
+    std::unordered_map<const CHIR::Value*, LowValID> value_ids;
+    std::unordered_map<const CHIR::Block*, LoweredBlockID> entries;
+    std::vector<const CHIR::Block*> source_blocks;
+    std::unordered_map<const CHIR::BlockGroup*, GroupExit> group_exits;
+};
+
+LowValID BodyLowering::Number(const CHIR::Value* value) {
+    const auto id = lowered.values.size();
+    JIT_CHECKED(value_ids.emplace(value, id).second);
+    lowered.values.push_back(value);
+    return id;
+}
+
+void BodyLowering::CollectBlocks(const CHIR::BlockGroup& body) {
+    // Split around structured loops so their continuation has its own block.
+    auto pending = body.GetBlocks();
+    for (size_t i = 0; i < pending.size(); ++i) {
+        auto* block = pending[i];
+        if (block->GetFuncOrLambdaBody() != &body || entries.count(block)) {
+            continue;
+        }
+        entries.emplace(block, lowered.blocks.size());
+        source_blocks.push_back(block);
+        lowered.blocks.emplace_back();
+        const auto expressions = block->GetExpressions();
+        for (size_t j = 0; j < expressions.size(); ++j) {
+            auto* expression = expressions[j];
+            LoweredInstruction instruction{{}, {}, expression, {}};
+            if (auto* result = expression->GetResult()) {
+                instruction.defs.push_back(Number(result));
+            }
+            lowered.blocks.back().instructions.push_back(std::move(instruction));
+            if (!Is<CHIR::Lambda>(expression)) {
+                for (auto* group : expression->GetBlockGroups()) {
+                    const auto nested = group->GetBlocks();
+                    pending.insert(pending.end(), nested.begin(), nested.end());
+                }
+            }
+            if (Is<CHIR::ForIn>(expression)) {
+                JIT_CHECKED(j + 1 < expressions.size());
+                source_blocks.push_back(block);
+                lowered.blocks.emplace_back();
+            }
+        }
+    }
+    lowered.entrypoint = Entry(&body);
+}
+
+LoweredBlockID BodyLowering::Entry(const CHIR::BlockGroup* group) const {
+    return entries.at(group->GetEntryBlock());
+}
+
+void BodyLowering::Connect(LoweredBlockID from, LoweredBlockID to) {
+    auto& successors = lowered.blocks[from].successors;
+    if (std::find(successors.begin(), successors.end(), to) == successors.end()) {
+        successors.push_back(to);
+        lowered.blocks[to].predecessors.push_back(from);
+    }
+}
+
+void BodyLowering::ConnectLoop(LoweredBlockID id, CHIR::ForIn& loop) {
+    const auto body_entry = Entry(loop.GetBody());
+    const auto latch_entry = Entry(loop.GetLatch());
+    const auto cond_entry = Entry(loop.GetCond());
+    const auto continuation = id + 1;
+    Connect(id, Entry(*loop.GetExecutionOrder().begin()));
+    if (Is<CHIR::ForInClosedRange>(&loop)) {
+        group_exits.emplace(loop.GetBody(), GroupExit{{cond_entry}});
+        group_exits.emplace(loop.GetCond(), GroupExit{{latch_entry, continuation}, loop.GetLoopCondVar()});
+        group_exits.emplace(loop.GetLatch(), GroupExit{{body_entry}});
+    } else if (Is<CHIR::ForInRange>(&loop)) {
+        group_exits.emplace(loop.GetCond(), GroupExit{{body_entry, continuation}, loop.GetLoopCondVar()});
+        group_exits.emplace(loop.GetBody(), GroupExit{{latch_entry}});
+        group_exits.emplace(loop.GetLatch(), GroupExit{{cond_entry}});
+    } else {
+        group_exits.emplace(loop.GetLatch(), GroupExit{{cond_entry}});
+        group_exits.emplace(loop.GetCond(), GroupExit{{body_entry}});
+        group_exits.emplace(loop.GetBody(), GroupExit{{latch_entry, continuation}, loop.GetLoopCondVar()});
+    }
+}
+
+void BodyLowering::ConnectSuccessors() {
+    for (LoweredBlockID id = 0; id < lowered.blocks.size(); ++id) {
+        auto& block = lowered.blocks[id];
+        if (block.instructions.empty()) {
+            continue;
+        }
+        auto* last = block.instructions.back().instruction;
+        if (auto* loop = DynamicCast<CHIR::ForIn*>(last)) {
+            ConnectLoop(id, *loop);
+            continue;
+        }
+        if (auto* exclave = DynamicCast<CHIR::Exclave*>(last)) {
+            Connect(id, Entry(exclave->GetBody()));
+            continue;
+        }
+        for (auto* successor : last->GetSuccessors()) {
+            Connect(id, entries.at(successor));
+        }
+    }
+}
+
+void BodyLowering::AddUse(LoweredInstruction& instruction, const CHIR::Value* value) {
+    if (auto it = value_ids.find(value); it != value_ids.end()) {
+        instruction.uses.push_back(it->second);
+    }
+}
+
+void BodyLowering::LowerInstructionInputs(
+    LoweredBlockID id, LoweredInstruction& instruction, const CHIR::Value* return_value) {
+    auto* expression = instruction.instruction;
+    for (size_t i = 0; i < expression->GetNumOfNonSuccessorOperands(); ++i) {
+        AddUse(instruction, expression->GetOperand(i));
+    }
+    if (auto* lambda = DynamicCast<CHIR::Lambda*>(expression)) {
+        for (auto* captured : lambda->GetCapturedVariables()) {
+            AddUse(instruction, captured);
+        }
+    }
+    if (expression->GetExprKind() == CHIR::ExprKind::EXIT) {
+        const auto* group = source_blocks[id]->GetParentBlockGroup();
+        if (auto it = group_exits.find(group); it != group_exits.end()) {
+            for (auto successor : it->second.successors) {
+                Connect(id, successor);
+            }
+            AddUse(instruction, it->second.condition);
+        } else {
+            AddUse(instruction, return_value);
+        }
+    }
+    if (HasCallClobbers(*expression)) {
+        instruction.clobbers = CallClobbers();
+    }
+}
+
+LoweredFunctionBody BodyLowering::Run(const CHIR::Function& function) {
+    for (auto* param : function.GetParams()) {
+        Number(param);
+    }
+    CollectBlocks(*function.GetBody());
+    ConnectSuccessors();
+    const auto* return_value = function.GetReturnValue();
+    for (LoweredBlockID id = 0; id < lowered.blocks.size(); ++id) {
+        for (auto& instruction : lowered.blocks[id].instructions) {
+            LowerInstructionInputs(id, instruction, return_value);
+        }
+    }
+    return lowered;
+}
+} // namespace
+
+LoweredFunctionBody LowerBody(const CHIR::Function* function) {
+    return BodyLowering().Run(*function);
+}

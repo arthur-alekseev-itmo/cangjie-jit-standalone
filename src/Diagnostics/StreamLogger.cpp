@@ -1,11 +1,12 @@
 #include "StreamLogger.h"
 
 #include "Visualization/Text/FunctionVisualizer.h"
+#include "asmjit/core/formatter.h"
 
 #include <ostream>
 
 StreamLogger::AssemblyLogger::AssemblyLogger(std::ostream& out) : out(out) {
-    addFlags(asmjit::FormatFlags::kMachineCode);
+    addFlags(asmjit::FormatFlags::kNone);
 }
 
 asmjit::Error StreamLogger::AssemblyLogger::_log(const char* data, size_t size) noexcept {
@@ -35,7 +36,7 @@ bool StreamLogger::IsFunctionLoggingEnabled(FunctionLogLevel level) const noexce
 
 void StreamLogger::ConfigureAsmJitLog(asmjit::CodeHolder& code, const Cangjie::CHIR::Function* function) {
     if (IsFunctionLoggingEnabled(FunctionLogLevel::ASM)) {
-        out << "assembly for " << function->GetIdentifier() << ":\n";
+        out << "\nassembly for " << function->GetIdentifier() << ":\n";
         code.setLogger(&assemblyLogger);
     }
 }
@@ -50,4 +51,7 @@ void StreamLogger::LogFunctionAnalysis(const Cangjie::CHIR::Function* function, 
     out << "  lowered signature: ";
     Text::Print(out, values->GetSignature());
     out << '\n';
+    if (function->GetBody()) {
+        Text::PrintLoweredBody(out, LowerBody(function));
+    }
 }

@@ -3,7 +3,7 @@
 #include "Analysis/ValueNumeration.h"
 #include "Analysis/InterferenceGraph.h"
 #include "Context/GlobalContext.h"
-#include "Machine/Lowering.h"
+#include "Machine/Lowering/Lowering.h"
 #include "Machine/ValuePlacement.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
 
