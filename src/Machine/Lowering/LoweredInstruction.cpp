@@ -16,6 +16,7 @@ const std::vector<GPRegisterType> CLOBBERED_REGS = {
     GPRegisterType::RAX, GPRegisterType::RCX, GPRegisterType::RDX, GPRegisterType::RSI,
     GPRegisterType::RDI, GPRegisterType::R8, GPRegisterType::R9, GPRegisterType::R10, GPRegisterType::R11
 };
+constexpr size_t CALL_CLOBBERED_SIMD_COUNT = 16;
 
 bool HasCallClobbers(const CHIR::Expression& instruction) {
     using Kind = CHIR::ExprKind;
@@ -43,11 +44,11 @@ bool HasCallClobbers(const CHIR::Expression& instruction) {
 
 std::vector<Location> CallClobbers() {
     std::vector<Location> clobbers;
-    clobbers.reserve(25);
+    clobbers.reserve(CLOBBERED_REGS.size() + CALL_CLOBBERED_SIMD_COUNT);
     for (auto reg : CLOBBERED_REGS) {
         clobbers.push_back(Location::GpRegister(static_cast<size_t>(reg), reg, OperandWidth::QWORD));
     }
-    for (size_t reg = 0; reg < 16; ++reg) {
+    for (size_t reg = 0; reg < CALL_CLOBBERED_SIMD_COUNT; ++reg) {
         clobbers.push_back(Location::SimdRegister(reg, OperandWidth::QWORD));
     }
     return clobbers;
@@ -223,6 +224,30 @@ LoweredFunctionBody BodyLowering::Run(const CHIR::Function& function) {
     return lowered;
 }
 } // namespace
+
+bool IsFullCallClobberSet(const std::vector<Location>& clobbers) {
+    if (clobbers.size() != CLOBBERED_REGS.size() + CALL_CLOBBERED_SIMD_COUNT) {
+        return false;
+    }
+    uint32_t gp_mask = 0;
+    uint32_t simd_mask = 0;
+    for (const auto& location : clobbers) {
+        if (const auto* gp = location.AsGpRegister(); gp && gp->width == OperandWidth::QWORD &&
+            gp->type < GPRegisterType::COUNT) {
+            gp_mask |= uint32_t{1} << static_cast<unsigned>(gp->type);
+        } else if (const auto* simd = location.AsSimdRegister(); simd && simd->width == OperandWidth::QWORD &&
+            simd->index < CALL_CLOBBERED_SIMD_COUNT) {
+            simd_mask |= uint32_t{1} << simd->index;
+        } else {
+            return false;
+        }
+    }
+    uint32_t expected_gp_mask = 0;
+    for (auto reg : CLOBBERED_REGS) {
+        expected_gp_mask |= uint32_t{1} << static_cast<unsigned>(reg);
+    }
+    return gp_mask == expected_gp_mask && simd_mask == (uint32_t{1} << CALL_CLOBBERED_SIMD_COUNT) - 1;
+}
 
 LoweredFunctionBody LowerBody(const CHIR::Function* function) {
     return BodyLowering().Run(*function);

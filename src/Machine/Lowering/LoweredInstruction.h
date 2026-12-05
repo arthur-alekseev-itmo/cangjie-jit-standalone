@@ -33,3 +33,4 @@ struct LoweredFunctionBody {
 };
 
 LoweredFunctionBody LowerBody(const Cangjie::CHIR::Function* function);
+bool IsFullCallClobberSet(const std::vector<Location>& clobbers);

@@ -41,17 +41,15 @@ void StreamLogger::ConfigureAsmJitLog(asmjit::CodeHolder& code, const Cangjie::C
     }
 }
 
-void StreamLogger::LogFunctionAnalysis(const Cangjie::CHIR::Function* function, const ValueNumeration* values,
-    Liveness* liveness, ValuePlacement* placement) {
+void StreamLogger::LogFunctionAnalysis(const Cangjie::CHIR::Function* function, const LoweredFunctionBody& body,
+    const ValueNumeration* values, Liveness* liveness, ValuePlacement* placement) {
     if (!IsFunctionLoggingEnabled(FunctionLogLevel::ANALYSIS)) {
         return;
     }
     namespace Text = Diagnostics::Visualization::Text;
-    Text::PrintFunction(out, *function, *liveness, *placement, false);
+    out << "function " << function->GetIdentifier() << '\n';
     out << "  lowered signature: ";
     Text::Print(out, values->GetSignature());
     out << '\n';
-    if (function->GetBody()) {
-        Text::PrintLoweredBody(out, LowerBody(function));
-    }
+    Text::PrintLoweredBody(out, body, *values, *liveness, *placement);
 }

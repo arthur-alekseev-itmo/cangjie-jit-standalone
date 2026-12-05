@@ -14,6 +14,7 @@ public:
     void ConfigureAsmJitLog(asmjit::CodeHolder& code, const Cangjie::CHIR::Function* function) override;
     void LogFunctionAnalysis(
         const Cangjie::CHIR::Function* function,
+        const LoweredFunctionBody& body,
         const ValueNumeration* values,
         Liveness* liveness,
         ValuePlacement* placement

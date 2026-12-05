@@ -29,7 +29,8 @@ CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* fun
     const auto signature = LowerSignature(context->types).Run(*function);
     // TODO: Calculate lowered values for calls that need Boxing
     auto numeration = ValueNumerator::Run(function, signature);
-    auto liveness = LivenessAnalysis::Run(&numeration, function);
+    const auto body = LowerBody(function);
+    auto liveness = LivenessAnalysis::Run(numeration, body);
     auto interference = InterferenceGraphBuilder::Run(numeration, liveness);
 
     auto functionContext = FunctionContext {
@@ -48,7 +49,7 @@ CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* fun
     functionContext.labels.entry = functionContext.codegen.assembler.newLabel();
     functionContext.labels.exit = functionContext.codegen.assembler.newLabel();
 
-    context->logger.LogFunctionAnalysis(function, &numeration, &liveness, &functionContext.placement);
+    context->logger.LogFunctionAnalysis(function, body, &numeration, &liveness, &functionContext.placement);
     context->logger.ConfigureAsmJitLog(functionContext.codegen.code, function);
     return CompileImpl(&functionContext);
 }
