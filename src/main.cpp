@@ -11,7 +11,7 @@ int main(int argc, char** argv) try {
     if (packages.empty()) {
         return 1;
     }
-    std::cout << "Got " << packages.size() << " CHIR packages" << std::endl;
+    std::clog << "Got " << packages.size() << " CHIR packages\n";
     config.builder = &frontend.GetBuilder();
     Runner(config).Run(packages);
     return 0;

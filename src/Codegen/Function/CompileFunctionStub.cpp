@@ -84,7 +84,7 @@ uint32_t EmitStub(Assembler& assembler, GlobalContext& context, FunctionEntry& e
 
 CodeAddress CompileFunctionStub::Compile(GlobalContext& context, FunctionEntry& entry) {
     CodegenContext codegen(&context);
-    JIT_CHECKED(codegen.error == asmjit::kErrorOk);
+    JIT_ASSERT(codegen.error == asmjit::kErrorOk);
     EmissionErrorHandler error_handler;
     codegen.code.setErrorHandler(&error_handler);
     auto& assembler = codegen.assembler;
@@ -93,7 +93,12 @@ CodeAddress CompileFunctionStub::Compile(GlobalContext& context, FunctionEntry& 
     JitMetadata::FunctionMetadata metadata{};
     const auto resume = EmitStub(assembler, context, entry);
     metadata.stackMap.frameSize = FRAME_SIZE;
-    // Direct Apply currently accepts only non-pointer scalar arguments.
-    metadata.stackMap.safepoints.push_back({.resumePC = resume});
+    auto& point = metadata.stackMap.safepoints.emplace_back();
+    point.resumePC = resume;
+    const auto* return_type = entry.function->GetFuncType()->GetReturnType();
+    // The hidden result pointer points into the caller's stack.
+    if (context.runtime.IsStackGrowthEnabled() && (return_type->IsUnit() || return_type->IsStruct())) {
+        point.stackPointers.push_back(JitMetadata::FrameSlot{-GP_SLOT_START});
+    }
     return PublishFunction::Publish(context, codegen, metadata);
 }

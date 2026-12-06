@@ -62,6 +62,7 @@ add_library(CompilerFrontend
     src/Codegen/Expression/CompileAllocate.cpp
     src/Codegen/Expression/CompileApply.cpp
     src/Codegen/Expression/CompileConstant.cpp
+    src/Codegen/Expression/CompileField.cpp
     src/Codegen/Expression/CompileLoad.cpp
     src/Codegen/Expression/CompileStore.cpp
     src/Codegen/Function/CompileBlock.cpp
@@ -80,6 +81,7 @@ add_library(CompilerFrontend
     src/Context/FunctionContext.cpp
     src/Runtime/CangjieRuntime.cpp
     src/Runtime/CangjieRuntimeBindings.cpp
+    src/Runtime/NativePackageLoader.cpp
     src/Context/FunctionRegistry/FunctionEntry.cpp
     src/Context/FunctionRegistry/FunctionRegistry.cpp
 )

@@ -2,6 +2,7 @@
 
 #include "Analysis/Liveness.h"
 #include "Context/FunctionContext.h"
+#include "Machine/MemoryUtils.h"
 #include "JitAssert.h"
 #include "Utils/TypeUtils.h"
 
@@ -31,8 +32,7 @@ FrameLocation RootLocation(const Location& location, size_t size = WORD_SIZE, si
     if (const auto* incoming = location.AsIncomingStack()) {
         return FrameSlot{static_cast<int32_t>((2 + incoming->index) * WORD_SIZE)};
     }
-    const auto* slot = location.AsStack();
-    return FrameSlot{-static_cast<int32_t>(slot->index + size - leaf)};
+    return FrameSlot{MemoryUtils::FrameDisplacement(location, size, leaf)};
 }
 
 bool IsIndirectAggregate(const CHIR::Type& type) {
@@ -89,9 +89,16 @@ void Append(FunctionContext& context, Safepoint point) {
 }
 } // namespace
 
-void SafepointRecorder::Record(FunctionContext* context, CHIR::Expression* expression) {
+void SafepointRecorder::Record(
+    FunctionContext* context,
+    CHIR::Expression* expression,
+    std::optional<LowValID> indirect_result
+) {
     auto point = MakeSafepoint(*context);
     const auto stackGrowth = context->global->runtime.IsStackGrowthEnabled();
+    if (indirect_result) {
+        RecordLocal(*context, point, *indirect_result, *expression->GetResult()->GetType());
+    }
     for (auto id = context->numeration->GetLocalOffset(); id < context->numeration->GetValueCount(); ++id) {
         const auto& value = context->numeration->GetValue(id);
         if (value.kind == LoweredValueKind::FRAME_STORAGE) {

@@ -20,4 +20,16 @@ public:
     static void Store(FunctionContext* context, const Location& from, const Location& address,
         OperandWidth width, GPRegisterType address_register, GPRegisterType workbench);
     static std::optional<OperandWidth> GetScalarMemoryWidth(FunctionContext* context, const CHIR::Value& address);
+
+    static int32_t FrameDisplacement(const Location& location, size_t size, size_t offset = 0);
+    static void CopyFromAddress(FunctionContext* context, const Location& address, const Location& to, size_t size);
+    static void CopyToAddress(FunctionContext* context, const Location& from, const Location& address, size_t size);
+    static void CopyFrameField(
+        FunctionContext* context,
+        const Location& from,
+        size_t object_size,
+        size_t field_offset,
+        const Location& to,
+        size_t field_size
+    );
 };

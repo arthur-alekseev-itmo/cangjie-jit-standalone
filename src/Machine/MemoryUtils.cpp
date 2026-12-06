@@ -19,7 +19,7 @@ x86::Gp GpOperand(GPRegisterType reg, OperandWidth width) {
         x86::Gp::kIdR12, x86::Gp::kIdR13, x86::Gp::kIdR14, x86::Gp::kIdR15,
     };
     const auto index = static_cast<unsigned>(reg);
-    JIT_CHECKED(index < static_cast<unsigned>(GPRegisterType::COUNT));
+    JIT_ASSERT(index < static_cast<unsigned>(GPRegisterType::COUNT));
     const auto id = ids[index];
     switch (width) {
         case OperandWidth::BYTE: return x86::gpb_lo(id);
@@ -36,19 +36,18 @@ Operand ToOperand(const Location& location, OperandWidth width, uint32_t bytes) 
         return GpOperand(reg->type, width);
     }
     if (const auto* reg = location.AsSimdRegister()) {
-        JIT_CHECKED(reg->index < 16);
+        JIT_ASSERT(reg->index < 16);
         return x86::xmm(static_cast<uint32_t>(reg->index));
     }
     if (const auto* stack = location.AsStack()) {
         if (stack->base == Location::StackBase::Rsp) {
-            JIT_CHECKED(stack->index <= maxDisplacement);
+            JIT_ASSERT(stack->index <= maxDisplacement);
             return x86::ptr(x86::rsp, static_cast<int32_t>(stack->index), bytes);
         }
-        JIT_CHECKED(stack->index <= maxDisplacement - bytes);
-        return x86::ptr(x86::rbp, -static_cast<int32_t>(stack->index + bytes), bytes);
+        return x86::ptr(x86::rbp, MemoryUtils::FrameDisplacement(location, bytes), bytes);
     }
     const auto* incoming = location.AsIncomingStack();
-    JIT_CHECKED(incoming->index <= (maxDisplacement - incomingBase) / sizeof(uint64_t));
+    JIT_ASSERT(incoming->index <= (maxDisplacement - incomingBase) / sizeof(uint64_t));
     const auto displacement = incomingBase + incoming->index * sizeof(uint64_t);
     return x86::ptr(x86::rbp, static_cast<int32_t>(displacement), bytes);
 }
@@ -103,11 +102,11 @@ void MoveOperands(x86::Assembler& assembler, const Operand& src, const Operand& 
         emit(instruction, dst, src);
         return;
     }
-    JIT_CHECKED(false);
+    JIT_FAIL("unsupported move operands");
 }
 
 uint32_t OperandBytes(OperandWidth width) {
-    JIT_CHECKED(width < OperandWidth::COUNT);
+    JIT_ASSERT(width < OperandWidth::COUNT);
     return 1u << static_cast<unsigned>(width);
 }
 
@@ -118,6 +117,28 @@ x86::Gp MaterializeAddress(x86::Assembler& assembler, const Location& address, G
         MoveOperands(assembler, source, reg, OperandWidth::QWORD, address_register);
     }
     return reg;
+}
+
+void CopyBytes(
+    x86::Assembler& assembler,
+    const x86::Gp& from,
+    int32_t from_offset,
+    const x86::Gp& to,
+    int32_t to_offset,
+    size_t size
+) {
+    JIT_ASSERT(size <= static_cast<size_t>(std::numeric_limits<int32_t>::max()));
+    constexpr OperandWidth widths[]{OperandWidth::QWORD, OperandWidth::DWORD, OperandWidth::WORD, OperandWidth::BYTE};
+    for (auto width : widths) {
+        const auto bytes = OperandBytes(width);
+        const auto scratch = GpOperand(GPRegisterType::R10, width);
+        for (; size >= bytes; size -= bytes) {
+            assembler.mov(scratch, x86::ptr(from, from_offset, bytes));
+            assembler.mov(x86::ptr(to, to_offset, bytes), scratch);
+            from_offset += bytes;
+            to_offset += bytes;
+        }
+    }
 }
 } // namespace
 
@@ -158,7 +179,7 @@ void MemoryUtils::Load(FunctionContext* context, const Location& address, const 
 
 void MemoryUtils::Store(FunctionContext* context, const Location& from, const Location& address,
     OperandWidth width, GPRegisterType address_register, GPRegisterType workbench) {
-    JIT_CHECKED(address_register != workbench);
+    JIT_ASSERT(address_register != workbench);
     auto& assembler = context->codegen.assembler;
     const auto bytes = OperandBytes(width);
     const auto base = MaterializeAddress(assembler, address, address_register);
@@ -166,7 +187,7 @@ void MemoryUtils::Store(FunctionContext* context, const Location& from, const Lo
 }
 
 std::optional<OperandWidth> MemoryUtils::GetScalarMemoryWidth(FunctionContext* context, const CHIR::Value& address) {
-    JIT_CHECKED(address.GetType()->IsRef());
+    JIT_ASSERT(address.GetType()->IsRef());
     const auto* type = ::TypeUtils::StripRef(address.GetType());
     const auto& layout = context->global->types.Get(type);
     if (!layout.referenceOffsets.empty()) {
@@ -180,7 +201,7 @@ std::optional<OperandWidth> MemoryUtils::GetScalarMemoryWidth(FunctionContext* c
     } else if (type->IsRef()) {
         JIT_FAIL("copying a stack address through memory requires stack pointer tracking");
     }
-    JIT_CHECKED(layout.size.has_value());
+    JIT_ASSERT(layout.size.has_value());
     switch (*layout.size) {
         case 0: return std::nullopt;
         case 1: return OperandWidth::BYTE;
@@ -189,4 +210,48 @@ std::optional<OperandWidth> MemoryUtils::GetScalarMemoryWidth(FunctionContext* c
         case 8: return OperandWidth::QWORD;
         default: JIT_FAIL("memory operation requires a scalar-width value");
     }
+}
+
+int32_t MemoryUtils::FrameDisplacement(const Location& location, size_t size, size_t offset) {
+    const auto* slot = location.AsStack();
+    constexpr auto max_displacement = static_cast<size_t>(std::numeric_limits<int32_t>::max());
+    JIT_ASSERT(slot && slot->base == Location::StackBase::Frame && offset <= size);
+    const auto remaining = size - offset;
+    JIT_ASSERT(remaining <= max_displacement && slot->index <= max_displacement - remaining);
+    return -static_cast<int32_t>(slot->index + remaining);
+}
+
+void MemoryUtils::CopyFromAddress(FunctionContext* context, const Location& address, const Location& to, size_t size) {
+    if (size != 0) {
+        auto& assembler = context->codegen.assembler;
+        const auto base = MaterializeAddress(assembler, address, GPRegisterType::R11);
+        CopyBytes(assembler, base, 0, x86::rbp, FrameDisplacement(to, size), size);
+    }
+}
+
+void MemoryUtils::CopyToAddress(FunctionContext* context, const Location& from, const Location& address, size_t size) {
+    if (size != 0) {
+        auto& assembler = context->codegen.assembler;
+        const auto base = MaterializeAddress(assembler, address, GPRegisterType::R11);
+        CopyBytes(assembler, x86::rbp, FrameDisplacement(from, size), base, 0, size);
+    }
+}
+
+void MemoryUtils::CopyFrameField(
+    FunctionContext* context,
+    const Location& from,
+    size_t object_size,
+    size_t field_offset,
+    const Location& to,
+    size_t field_size
+) {
+    JIT_ASSERT(field_offset <= object_size && field_size <= object_size - field_offset);
+    CopyBytes(
+        context->codegen.assembler,
+        x86::rbp,
+        FrameDisplacement(from, object_size, field_offset),
+        x86::rbp,
+        FrameDisplacement(to, field_size),
+        field_size
+    );
 }

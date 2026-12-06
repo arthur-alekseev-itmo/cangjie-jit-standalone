@@ -37,6 +37,10 @@ CangjieRuntime::CangjieRuntime(
  
     bindings = std::make_unique<CangjieRuntimeBindings>(lib);
     InitRuntime(loggingEnabled);
+    Dl_info runtime_info{};
+    const auto runtime_directory = dladdr(reinterpret_cast<void*>(bindings->GetInitRuntime()), &runtime_info) &&
+        runtime_info.dli_fname ? std::filesystem::path(runtime_info.dli_fname).parent_path() : std::filesystem::path{};
+    package_loader = std::make_unique<NativePackageLoader>(*bindings, runtime_directory);
 }
 
 void CangjieRuntime::InitRuntime(bool loggingEnabled) {
@@ -48,6 +52,8 @@ void CangjieRuntime::InitRuntime(bool loggingEnabled) {
 
 CangjieRuntime::~CangjieRuntime() {
     bindings->GetFiniRuntime()();
+    // Keep package metadata mapped until the runtime collector has stopped.
+    package_loader.reset();
 }
 
 CangjieRuntimeBindings* CangjieRuntime::GetBindings() {
