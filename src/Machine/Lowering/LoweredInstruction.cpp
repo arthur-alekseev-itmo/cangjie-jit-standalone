@@ -18,40 +18,34 @@ const std::vector<GPRegisterType> CLOBBERED_REGS = {
 };
 constexpr size_t CALL_CLOBBERED_SIMD_COUNT = 16;
 
-bool HasCallClobbers(const CHIR::Expression& instruction) {
-    using Kind = CHIR::ExprKind;
-    switch (instruction.GetExprKind()) {
-        case Kind::APPLY:
-        case Kind::TRY_APPLY:
-        case Kind::INVOKE:
-        case Kind::TRY_INVOKE:
-        case Kind::INVOKESTATIC:
-        case Kind::TRY_INVOKESTATIC:
-            return true;
-        case Kind::ALLOCATE:
-        case Kind::TRY_ALLOCATE:
-            return static_cast<const CHIR::AllocateBase&>(instruction).GetType()->IsClass();
-        case Kind::START_REGION:
-        case Kind::END_REGION:
-        case Kind::RAISE_EXCEPTION:
-        case Kind::RAW_ARRAY_ALLOCATE:
-        case Kind::TRY_RAW_ARRAY_ALLOCATE:
-            return true;
-        default:
-            return false;
-    }
+Location GpClobber(GPRegisterType reg) {
+    return Location::GpRegister(static_cast<size_t>(reg), reg, OperandWidth::QWORD);
+}
+
+bool IsClassAllocation(const CHIR::Expression& instruction) {
+    return static_cast<const CHIR::AllocateBase&>(instruction).GetType()->IsClass();
 }
 
 std::vector<Location> CallClobbers() {
     std::vector<Location> clobbers;
     clobbers.reserve(CLOBBERED_REGS.size() + CALL_CLOBBERED_SIMD_COUNT);
     for (auto reg : CLOBBERED_REGS) {
-        clobbers.push_back(Location::GpRegister(static_cast<size_t>(reg), reg, OperandWidth::QWORD));
+        clobbers.push_back(GpClobber(reg));
     }
     for (size_t reg = 0; reg < CALL_CLOBBERED_SIMD_COUNT; ++reg) {
         clobbers.push_back(Location::SimdRegister(reg, OperandWidth::QWORD));
     }
     return clobbers;
+}
+
+std::vector<Location> GetInstructionClobbers(const CHIR::Expression& instruction) {
+    switch (instruction.GetExprKind()) {
+#define INSTRUCTION_DEPS(kind, ...) case CHIR::ExprKind::kind: return __VA_ARGS__;
+#include "InstructionDeps.inc"
+#undef INSTRUCTION_DEPS
+        default:
+            return {};
+    }
 }
 
 struct GroupExit {
@@ -101,16 +95,12 @@ void BodyLowering::CollectBlocks(const CHIR::BlockGroup& body, const CHIR::Value
         const auto expressions = block->GetExpressions();
         for (size_t j = 0; j < expressions.size(); ++j) {
             auto* expression = expressions[j];
-            LoweredInstruction instruction{{}, {}, expression, {}};
+            LoweredInstruction instruction{{}, {}, expression, GetInstructionClobbers(*expression)};
             if (expression->GetExprKind() == CHIR::ExprKind::ALLOCATE) {
                 const auto* type = static_cast<CHIR::Allocate*>(expression)->GetType();
                 if (!type->IsClass() && expression->GetResult() != return_buffer) {
                     instruction.defs.push_back(lowered.values.size());
                     lowered.values.push_back({nullptr, type});
-                }
-                if (!type->IsClass()) {
-                    instruction.clobbers.push_back(Location::GpRegister(
-                        static_cast<size_t>(GPRegisterType::R11), GPRegisterType::R11, OperandWidth::QWORD));
                 }
             }
             if (auto* result = expression->GetResult()) {
@@ -214,9 +204,6 @@ void BodyLowering::LowerInstructionInputs(
         } else {
             AddUse(instruction, return_value);
         }
-    }
-    if (HasCallClobbers(*expression)) {
-        instruction.clobbers = CallClobbers();
     }
 }
 

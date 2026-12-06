@@ -2,6 +2,8 @@
 
 #include "Context/FunctionContext.h"
 #include "JitAssert.h"
+#include "Utils/TypeUtils.h"
+#include "cangjie/CHIR/IR/Expression/Expression.h"
 
 #include <limits>
 
@@ -50,28 +52,17 @@ Operand ToOperand(const Location& location, OperandWidth width, uint32_t bytes) 
     const auto displacement = incomingBase + incoming->index * sizeof(uint64_t);
     return x86::ptr(x86::rbp, static_cast<int32_t>(displacement), bytes);
 }
-} // namespace
 
-void MemoryUtils::Move(
-    FunctionContext* context,
-    const Location& from,
-    const Location& to,
-    OperandWidth width,
-    GPRegisterType workbench
-) {
-    auto& assembler = context->codegen.assembler;
+void MoveOperands(x86::Assembler& assembler, const Operand& src, const Operand& dst,
+    OperandWidth width, GPRegisterType workbench) {
     const auto emit = [&assembler](auto instruction, const auto&... operands) {
         JIT_CHECKED(!assembler.emit(instruction, operands...));
     };
 
-    JIT_CHECKED(width < OperandWidth::COUNT);
-    const bool fromXmm = from.AsSimdRegister() != nullptr;
-    const bool toXmm = to.AsSimdRegister() != nullptr;
-    const auto* fromGp = from.AsGpRegister();
-    const auto* toGp = to.AsGpRegister();
-    const auto bytes = 1u << static_cast<unsigned>(width);
-    const auto src = ToOperand(from, width, bytes);
-    const auto dst = ToOperand(to, width, bytes);
+    const bool fromXmm = src.isReg(RegType::kX86_Xmm);
+    const bool toXmm = dst.isReg(RegType::kX86_Xmm);
+    const bool fromGp = src.isReg() && !fromXmm;
+    const bool toGp = dst.isReg() && !toXmm;
 
     if (!fromXmm && !toXmm && (fromGp || toGp)) {
         emit(x86::Inst::kIdMov, dst, src);
@@ -84,12 +75,12 @@ void MemoryUtils::Move(
         return;
     }
     if (width == OperandWidth::WORD && toXmm && !fromXmm) {
-        const Operand input = fromGp ? GpOperand(fromGp->type, OperandWidth::DWORD) : src;
+        const Operand input = fromGp ? Operand(x86::gpd(src.id())) : src;
         emit(x86::Inst::kIdPinsrw, dst, input, 0);
         return;
     }
     if (width == OperandWidth::WORD && fromXmm && toGp) {
-        emit(x86::Inst::kIdPextrw, GpOperand(toGp->type, OperandWidth::DWORD), src, 0);
+        emit(x86::Inst::kIdPextrw, x86::gpd(dst.id()), src, 0);
         return;
     }
     if (width == OperandWidth::WORD && fromXmm && toXmm) {
@@ -113,4 +104,68 @@ void MemoryUtils::Move(
         return;
     }
     JIT_CHECKED(false);
+}
+
+uint32_t OperandBytes(OperandWidth width) {
+    JIT_CHECKED(width < OperandWidth::COUNT);
+    return 1u << static_cast<unsigned>(width);
+}
+
+x86::Gp MaterializeAddress(x86::Assembler& assembler, const Location& address, GPRegisterType address_register) {
+    const auto reg = GpOperand(address_register, OperandWidth::QWORD);
+    const auto source = ToOperand(address, OperandWidth::QWORD, sizeof(uint64_t));
+    if (source != reg) {
+        MoveOperands(assembler, source, reg, OperandWidth::QWORD, address_register);
+    }
+    return reg;
+}
+} // namespace
+
+void MemoryUtils::Move(FunctionContext* context, const Location& from, const Location& to,
+    OperandWidth width, GPRegisterType workbench) {
+    const auto bytes = OperandBytes(width);
+    MoveOperands(context->codegen.assembler, ToOperand(from, width, bytes), ToOperand(to, width, bytes), width, workbench);
+}
+
+void MemoryUtils::Load(FunctionContext* context, const Location& address, const Location& to,
+    OperandWidth width, GPRegisterType address_register) {
+    auto& assembler = context->codegen.assembler;
+    const auto bytes = OperandBytes(width);
+    const auto base = MaterializeAddress(assembler, address, address_register);
+    MoveOperands(assembler, x86::ptr(base, 0, bytes), ToOperand(to, width, bytes), width, address_register);
+}
+
+void MemoryUtils::Store(FunctionContext* context, const Location& from, const Location& address,
+    OperandWidth width, GPRegisterType address_register, GPRegisterType workbench) {
+    JIT_CHECKED(address_register != workbench);
+    auto& assembler = context->codegen.assembler;
+    const auto bytes = OperandBytes(width);
+    const auto base = MaterializeAddress(assembler, address, address_register);
+    MoveOperands(assembler, ToOperand(from, width, bytes), x86::ptr(base, 0, bytes), width, workbench);
+}
+
+std::optional<OperandWidth> MemoryUtils::GetScalarMemoryWidth(FunctionContext* context, const CHIR::Value& address) {
+    JIT_CHECKED(address.GetType()->IsRef());
+    const auto* type = ::TypeUtils::StripRef(address.GetType());
+    const auto& layout = context->global->types.Get(type);
+    if (!layout.referenceOffsets.empty()) {
+        // Raw reference copies are only valid for storage owned by this frame.
+        // Heap and unknown destinations need the runtime barrier and base pointer.
+        const auto* local = address.IsLocalVar() ? static_cast<const CHIR::LocalVar*>(&address) : nullptr;
+        if (!local || local->GetExpr()->GetExprKind() != CHIR::ExprKind::ALLOCATE ||
+            type->IsClass() || (context->signature.indirectReturn && local == context->function->GetReturnValue())) {
+            JIT_FAIL("memory operation on managed storage requires a known local frame slot");
+        }
+    } else if (type->IsRef()) {
+        JIT_FAIL("copying a stack address through memory requires stack pointer tracking");
+    }
+    JIT_CHECKED(layout.size.has_value());
+    switch (*layout.size) {
+        case 0: return std::nullopt;
+        case 1: return OperandWidth::BYTE;
+        case 2: return OperandWidth::WORD;
+        case 4: return OperandWidth::DWORD;
+        case 8: return OperandWidth::QWORD;
+        default: JIT_FAIL("memory operation requires a scalar-width value");
+    }
 }

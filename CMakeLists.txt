@@ -60,8 +60,13 @@ add_library(CompilerFrontend
     src/Diagnostics/StreamLogger.cpp
     src/Codegen/Runner.cpp
     src/Codegen/Expression/CompileAllocate.cpp
+    src/Codegen/Expression/CompileApply.cpp
+    src/Codegen/Expression/CompileLoad.cpp
+    src/Codegen/Expression/CompileStore.cpp
     src/Codegen/Function/CompileBlock.cpp
     src/Codegen/Function/CompileFunction.cpp
+    src/Codegen/Function/CompileFunctionStub.cpp
+    src/Codegen/Function/PublishFunction.cpp
     src/Codegen/Function/FunctionAbi.cpp
     src/Codegen/Function/SafepointRecorder.cpp
     src/Codegen/Metadata/FunctionEncoding.cpp
