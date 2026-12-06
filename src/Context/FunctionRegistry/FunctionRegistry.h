@@ -1,19 +1,21 @@
 #pragma once
 
 #include "Context/FunctionRegistry/FunctionEntry.h"
-#include "cangjie/CHIR/CHIR.h"
-#include "cangjie/CHIR/IR/Value/Value.h"
 
-using namespace Cangjie;
+#include <unordered_map>
+
+struct GlobalContext;
 
 class FunctionRegistry {
 public:
-    /// Create empty function regisrty
-    explicit FunctionRegistry();
-
-    /// Get or create a function entry
-    FunctionEntry* GetOrCreate(CHIR::Function* function);
+    CodeAddress Materialize(GlobalContext& context, Cangjie::CHIR::Function* function);
+    CodeAddress Resolve(GlobalContext& context, FunctionEntry& entry);
+    // Compilation and lazy resolution run on a single thread.
+    CodeAddress Request(GlobalContext& context, Cangjie::CHIR::Function* function);
 
 private:
-    std::unordered_map<CHIR::Function*, FunctionEntry*> _entries;
+    FunctionEntry& GetOrCreate(Cangjie::CHIR::Function* function);
+    CodeAddress Compile(GlobalContext& context, FunctionEntry& entry);
+
+    std::unordered_map<Cangjie::CHIR::Function*, FunctionEntry> entries;
 };

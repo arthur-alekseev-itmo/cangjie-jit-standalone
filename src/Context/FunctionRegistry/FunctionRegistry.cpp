@@ -1,9 +1,38 @@
 #include "FunctionRegistry.h"
-#include "cangjie/CHIR/IR/Value/Value.h"
 
-FunctionRegistry::FunctionRegistry() : _entries({}) {}
+#include "Codegen/Function/CompileFunction.h"
+#include "Codegen/Function/CompileFunctionStub.h"
+#include "JitAssert.h"
 
-FunctionEntry* FunctionRegistry::GetOrCreate(CHIR::Function* function) {
-    // TODO: Find function in _entries and if not found create new and return
-    return nullptr;
+FunctionEntry& FunctionRegistry::GetOrCreate(Cangjie::CHIR::Function* function) {
+    return entries.try_emplace(function, function).first->second;
+}
+
+CodeAddress FunctionRegistry::Compile(GlobalContext& context, FunctionEntry& entry) {
+    if (entry.target) {
+        return entry.target;
+    }
+    const auto target = CompileFunction().Compile(&context, entry.function);
+    JIT_CHECKED(target != 0);
+    entry.target = target;
+    return target;
+}
+
+CodeAddress FunctionRegistry::Materialize(GlobalContext& context, Cangjie::CHIR::Function* function) {
+    return Compile(context, GetOrCreate(function));
+}
+
+CodeAddress FunctionRegistry::Resolve(GlobalContext& context, FunctionEntry& entry) {
+    return Compile(context, entry);
+}
+
+CodeAddress FunctionRegistry::Request(GlobalContext& context, Cangjie::CHIR::Function* function) {
+    auto& entry = GetOrCreate(function);
+    if (entry.target) {
+        return entry.target;
+    }
+    if (!entry.stub) {
+        entry.stub = CompileFunctionStub::Compile(context, entry);
+    }
+    return entry.stub;
 }

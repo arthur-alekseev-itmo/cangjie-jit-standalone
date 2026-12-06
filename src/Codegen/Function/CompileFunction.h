@@ -24,7 +24,6 @@ public:
 
 private:
     CodeAddress CompileImpl(FunctionContext* context, LoweredFunctionBody& body);
-    CodeAddress Publish(FunctionContext* context);
 
     /// Save all used callee-saved registers onto the stack
     void EmitSaveRegs(FunctionContext* context);

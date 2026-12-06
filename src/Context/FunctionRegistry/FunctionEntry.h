@@ -1,30 +1,17 @@
 #pragma once
 
-#include "cangjie/CHIR/CHIR.h"
 #include "Types.h"
 
-using namespace Cangjie;
-
-enum CompilationState { COMPILING, STUBBED, COMPILED };
+namespace Cangjie::CHIR {
+class Function;
+}
 
 class FunctionEntry {
 public:
-    /// Creates a FunctionEntry with COMPILING state and nulls as adresses
-    FunctionEntry CreateUncompiled();
+    explicit FunctionEntry(Cangjie::CHIR::Function* function) : function(function) {}
 
-    /// State transition to STUBBED
-    void SetStubbed(CodeAddress stubAddress);
-
-    /// State transition to COMPILED
-    void SetCompiled(CodeAddress functionAddress);
-
-    /// Gets address available to call
-    CodeAddress GetAddress();
-
-private:
-    CHIR::Function* function;
-    CompilationState state;
-    CodeAddress stubAddress;
-    CodeAddress functionAddress;
+    Cangjie::CHIR::Function* const function;
+    CodeAddress stub = 0;
+    CodeAddress target = 0;
 };
 

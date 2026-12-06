@@ -18,7 +18,7 @@ Runner::Runner(const JitConfig& config)
 
 int Runner::Run(std::vector<CHIR::Package*> packages) {
     const auto entry = LocateEntrypoint(packages);
-    const auto entryAddress = CompileFunction().Compile(&context, entry);
+    const auto entryAddress = context.functions.Materialize(context, entry);
     return ExecuteMain(entryAddress);
 }
 

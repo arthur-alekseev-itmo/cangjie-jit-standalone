@@ -1,6 +1,7 @@
 #include "CompileFunction.h"
 #include <unordered_map>
 #include "Codegen/Function/CompileBlock.h"
+#include "PublishFunction.h"
 #include "SafepointRecorder.h"
 #include "Analysis/InterferenceGraph.h"
 #include "Analysis/LivenessAnalysis.h"
@@ -8,7 +9,6 @@
 #include "Context/GlobalContext.h"
 #include "Machine/CallingConvention.h"
 #include "Utils/AddressUtils.h"
-#include "Utils/BinaryUtils.h"
 #include "asmjit/core/operand.h"
 #include "asmjit/x86/x86operand.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
@@ -19,7 +19,6 @@
 
 namespace x86 = asmjit::x86;
 
-constexpr size_t METADATA_PREFIX_SIZE = sizeof(int32_t);
 constexpr uint32_t STACK_ALIGN = 16;
 constexpr uint32_t STACK_GUARD_TLS_OFFSET = 5 * sizeof(uint64_t);
 constexpr uint32_t ENTRY_CHECK_FRAME_SIZE = 2 * sizeof(uint64_t);
@@ -137,28 +136,6 @@ CodeAddress CompileFunction::CompileImpl(FunctionContext* context, LoweredFuncti
     EmitPrologue(context);
     EmitBody(context, body);
     EmitEpilogue(context);
-    return Publish(context);
-}
-
-CodeAddress CompileFunction::Publish(FunctionContext* context) {
-    auto& assembler = context->codegen.assembler;
-    auto& metadata = context->metadata;
-    const auto codeEnd = assembler.offset();
-    metadata.codeSize = static_cast<uint32_t>(BinaryUtils::Relative32(METADATA_PREFIX_SIZE, codeEnd));
-
-    assembler.align(asmjit::AlignMode::kData, METADATA_PREFIX_SIZE);
-    const auto link = BinaryUtils::Relative32(0, assembler.offset());
-    const auto descriptor = metadata.Serialize(context->global->runtime.IsStackGrowthEnabled(), {});
-    assembler.embed(descriptor.data(), descriptor.size());
-
-    const auto imageEnd = assembler.offset();
-    assembler.setOffset(0);
-    assembler.embedUInt32(static_cast<uint32_t>(link));
-    assembler.setOffset(imageEnd);
-
-    void* base = nullptr;
-    context->global->asmjitRuntime.add(&base, &context->codegen.code);
-    metadata.entry = reinterpret_cast<CodeAddress>(base) + METADATA_PREFIX_SIZE;
-    return metadata.entry;
+    return PublishFunction::Publish(*context->global, context->codegen, context->metadata);
 }
 

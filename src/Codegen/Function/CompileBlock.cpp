@@ -1,5 +1,6 @@
 #include "CompileBlock.h"
 #include "Codegen/Expression/CompileAllocate.h"
+#include "Codegen/Expression/CompileApply.h"
 #include "Context/FunctionContext.h"
 #include "cangjie/CHIR/IR/Expression/Expression.h"
 
@@ -19,6 +20,9 @@ void CompileBlock::CompileExpression(FunctionContext* context, LoweredInstructio
     switch (instruction.instruction->GetExprKind()) {
         case CHIR::ExprKind::ALLOCATE:
             CompileAllocate::Compile(context, &instruction);
+            break;
+        case CHIR::ExprKind::APPLY:
+            CompileApply::Compile(context, &instruction);
             break;
         default:
             break;
