@@ -59,6 +59,7 @@ add_library(CompilerFrontend
     src/Config/JitConfig.cpp
     src/Diagnostics/StreamLogger.cpp
     src/Codegen/Runner.cpp
+    src/Codegen/Expression/CompileAllocate.cpp
     src/Codegen/Function/CompileBlock.cpp
     src/Codegen/Function/CompileFunction.cpp
     src/Codegen/Function/FunctionAbi.cpp

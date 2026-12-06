@@ -48,15 +48,24 @@ inline void PrintLoweredBody(std::ostream& out, const LoweredFunctionBody& body,
         }
     }
 
+    for (LowValID id = values.GetLocalOffset(); id < values.GetValueCount(); ++id) {
+        if (values.GetValue(id).kind == LoweredValueKind::FRAME_STORAGE) {
+            active.Set(id, true);
+        }
+    }
     const auto columns = active.GetValues();
     out << "  lowered body: entry=b" << body.entrypoint << '\n';
+    out << "  CHIR text keeps original IDs; defs, uses, and locations use allocator IDs.\n";
     if (!columns.empty()) {
         out << "  lifetime columns (left to right): ";
         Detail::PrintList(out, columns, [&](std::ostream& stream, LowValID id) {
             stream << '%' << id << '=';
             Print(stream, placement.GetLocation(id));
+            if (values.GetValue(id).kind == LoweredValueKind::FRAME_STORAGE) {
+                stream << " (whole-function storage)";
+            }
         });
-        out << "  (+ becomes live, | stays live, - stops being live)\n";
+        out << "  (+ becomes live or defines storage, | stays live, - stops being live, : reserved storage)\n";
     }
     size_t row = 0;
     for (LoweredBlockID id = 0; id < body.blocks.size(); ++id) {
@@ -74,6 +83,12 @@ inline void PrintLoweredBody(std::ostream& out, const LoweredFunctionBody& body,
                 const auto& before = liveness.GetLiveBefore(instruction.instruction);
                 const auto& after = liveness.GetLiveAfter(instruction.instruction);
                 for (auto value : columns) {
+                    if (values.GetValue(value).kind == LoweredValueKind::FRAME_STORAGE) {
+                        const bool defined = std::any_of(instruction.defs.begin(), instruction.defs.end(),
+                            [&](LowValID def) { return values.GetBodyId(def) == value; });
+                        out << (defined ? '+' : ':');
+                        continue;
+                    }
                     const bool live_before = before.Contains(value);
                     const bool live_after = after.Contains(value);
                     out << (live_before ? (live_after ? '|' : '-') : (live_after ? '+' : ' '));
