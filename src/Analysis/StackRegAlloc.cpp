@@ -12,18 +12,20 @@ size_t StackRegAlloc::GetLoweredValueSize(const LoweredValue& value, size_t& ali
         return size;
     }
 
-    const auto& layout = context.types.Get(value.value->GetType());
-    JIT_ASSERT(layout.size.has_value() && layout.alignment.has_value());
+    const auto* type = value.kind == LoweredValueKind::FRAME_STORAGE ? value.storage_type : value.value->GetType();
+    const auto& layout = context.types.Get(type);
+    JIT_CHECKED(layout.size.has_value() && layout.alignment.has_value());
     alignment = *layout.alignment;
-    return *layout.size;
+    // Even zero-sized addressable objects need a distinct frame address.
+    return value.kind == LoweredValueKind::FRAME_STORAGE && *layout.size == 0 ? alignment : *layout.size;
 }
 
 void StackRegAlloc::TryPlaceValue(const LoweredValue& value) {
     size_t alignment;
     const auto size = GetLoweredValueSize(value, alignment);
-    const auto* type = value.kind == LoweredValueKind::LOCAL
-        ? value.value->GetType()
-        : (value.param->kind == LoweredParamKind::ORIGINAL ? value.param->param->GetType() : nullptr);
+    const auto* type = value.kind == LoweredValueKind::FRAME_STORAGE ? value.storage_type :
+        (value.kind == LoweredValueKind::LOCAL ? value.value->GetType() :
+        (value.param->kind == LoweredParamKind::ORIGINAL ? value.param->param->GetType() : nullptr));
 
     auto offset = AddressUtils::Align(stackTop, alignment);
     const auto frameObject = FrameObject {
@@ -54,7 +56,7 @@ ValuePlacement StackRegAlloc::Run(const LoweredFunctionBody& body) {
     for (const auto& block : body.blocks) {
         for (const auto& instruction : block.instructions) {
             for (auto def : instruction.defs) {
-                place(numeration.GetId(body.values[def]));
+                place(numeration.GetBodyId(def));
             }
         }
     }

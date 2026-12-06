@@ -47,12 +47,14 @@ struct LoweredSignature {
 enum class LoweredValueKind : uint8_t {
     PARAM,
     LOCAL,
+    FRAME_STORAGE,
 };
 
 struct LoweredValue {
     LoweredValueKind kind;
     const CHIR::Value* value;
     const LoweredParam* param;
+    const CHIR::Type* storage_type = nullptr;
 };
 
 class LowerSignature final {

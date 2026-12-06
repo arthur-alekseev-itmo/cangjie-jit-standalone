@@ -14,8 +14,9 @@ ValueNumeration::ValueNumeration(const LoweredSignature& signature, std::vector<
     _valueToId.reserve(_idToValue.size());
     for (LowValID id = 0; id < _endOffset; ++id) {
         const auto& lowered = _idToValue[id];
-        auto value = lowered.kind == LoweredValueKind::LOCAL ? lowered.value :
-            (lowered.param->kind == LoweredParamKind::ORIGINAL ? lowered.param->param : nullptr);
+        const auto* value = lowered.kind == LoweredValueKind::PARAM
+            ? (lowered.param->kind == LoweredParamKind::ORIGINAL ? lowered.param->param : nullptr)
+            : lowered.value;
         if (value) {
             JIT_CHECKED(_valueToId.emplace(value, id).second);
         }
@@ -63,15 +64,26 @@ ValueNumeration ValueNumerator::Run(const LoweredFunctionBody& body, const Lower
         });
     }
 
-    for (auto* value : body.values) {
-        if (!value->IsParameter()) {
+    for (const auto& entry : body.values) {
+        if (entry.storage_type || !entry.value->IsParameter()) {
             numberedValues.push_back(LoweredValue {
-                .kind = LoweredValueKind::LOCAL,
-                .value = value,
+                .kind = entry.storage_type ? LoweredValueKind::FRAME_STORAGE : LoweredValueKind::LOCAL,
+                .value = entry.value,
                 .param = nullptr,
+                .storage_type = entry.storage_type,
             });
         }
     }
 
-    return ValueNumeration(signature, std::move(numberedValues), signature.params.size());
+    ValueNumeration result(signature, std::move(numberedValues), signature.params.size());
+    result._bodyToId.reserve(body.values.size());
+    auto local_id = result.GetLocalOffset();
+    for (const auto& entry : body.values) {
+        if (entry.storage_type || !entry.value->IsParameter()) {
+            result._bodyToId.push_back(local_id++);
+        } else {
+            result._bodyToId.push_back(result.GetId(entry.value));
+        }
+    }
+    return result;
 }

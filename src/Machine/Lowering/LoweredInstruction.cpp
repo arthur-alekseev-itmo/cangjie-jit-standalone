@@ -61,11 +61,11 @@ struct GroupExit {
 
 class BodyLowering {
 public:
-    LoweredFunctionBody Run(const CHIR::Function& function);
+    LoweredFunctionBody Run(const CHIR::Function& function, bool indirect_return);
 
 private:
     LowValID Number(const CHIR::Value* value);
-    void CollectBlocks(const CHIR::BlockGroup& body);
+    void CollectBlocks(const CHIR::BlockGroup& body, const CHIR::Value* return_buffer);
     LoweredBlockID Entry(const CHIR::BlockGroup* group) const;
     void Connect(LoweredBlockID from, LoweredBlockID to);
     void ConnectLoop(LoweredBlockID id, CHIR::ForIn& loop);
@@ -83,11 +83,11 @@ private:
 LowValID BodyLowering::Number(const CHIR::Value* value) {
     const auto id = lowered.values.size();
     JIT_CHECKED(value_ids.emplace(value, id).second);
-    lowered.values.push_back(value);
+    lowered.values.push_back({value, nullptr});
     return id;
 }
 
-void BodyLowering::CollectBlocks(const CHIR::BlockGroup& body) {
+void BodyLowering::CollectBlocks(const CHIR::BlockGroup& body, const CHIR::Value* return_buffer) {
     // Split around structured loops so their continuation has its own block.
     auto pending = body.GetBlocks();
     for (size_t i = 0; i < pending.size(); ++i) {
@@ -102,6 +102,17 @@ void BodyLowering::CollectBlocks(const CHIR::BlockGroup& body) {
         for (size_t j = 0; j < expressions.size(); ++j) {
             auto* expression = expressions[j];
             LoweredInstruction instruction{{}, {}, expression, {}};
+            if (expression->GetExprKind() == CHIR::ExprKind::ALLOCATE) {
+                const auto* type = static_cast<CHIR::Allocate*>(expression)->GetType();
+                if (!type->IsClass() && expression->GetResult() != return_buffer) {
+                    instruction.defs.push_back(lowered.values.size());
+                    lowered.values.push_back({nullptr, type});
+                }
+                if (!type->IsClass()) {
+                    instruction.clobbers.push_back(Location::GpRegister(
+                        static_cast<size_t>(GPRegisterType::R11), GPRegisterType::R11, OperandWidth::QWORD));
+                }
+            }
             if (auto* result = expression->GetResult()) {
                 instruction.defs.push_back(Number(result));
             }
@@ -209,11 +220,11 @@ void BodyLowering::LowerInstructionInputs(
     }
 }
 
-LoweredFunctionBody BodyLowering::Run(const CHIR::Function& function) {
+LoweredFunctionBody BodyLowering::Run(const CHIR::Function& function, bool indirect_return) {
     for (auto* param : function.GetParams()) {
         Number(param);
     }
-    CollectBlocks(*function.GetBody());
+    CollectBlocks(*function.GetBody(), indirect_return ? function.GetReturnValue() : nullptr);
     ConnectSuccessors();
     const auto* return_value = function.GetReturnValue();
     for (LoweredBlockID id = 0; id < lowered.blocks.size(); ++id) {
@@ -249,6 +260,6 @@ bool IsFullCallClobberSet(const std::vector<Location>& clobbers) {
     return gp_mask == expected_gp_mask && simd_mask == (uint32_t{1} << CALL_CLOBBERED_SIMD_COUNT) - 1;
 }
 
-LoweredFunctionBody LowerBody(const CHIR::Function* function) {
-    return BodyLowering().Run(*function);
+LoweredFunctionBody LowerBody(const CHIR::Function* function, bool indirect_return) {
+    return BodyLowering().Run(*function, indirect_return);
 }

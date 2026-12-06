@@ -92,12 +92,25 @@ void Append(FunctionContext& context, Safepoint point) {
 void SafepointRecorder::Record(FunctionContext* context, CHIR::Expression* expression) {
     auto point = MakeSafepoint(*context);
     const auto stackGrowth = context->global->runtime.IsStackGrowthEnabled();
+    for (auto id = context->numeration->GetLocalOffset(); id < context->numeration->GetValueCount(); ++id) {
+        const auto& value = context->numeration->GetValue(id);
+        if (value.kind == LoweredValueKind::FRAME_STORAGE) {
+            RecordLocal(*context, point, id, *value.storage_type);
+        }
+    }
     for (auto id : context->liveness->GetLiveBefore(expression).GetValues()) {
         const auto& value = context->numeration->GetValue(id);
         if (value.kind == LoweredValueKind::PARAM) {
             RecordParameter(*context, point, id, *value.param, stackGrowth);
-        } else {
-            RecordLocal(*context, point, id, *value.value->GetType());
+        } else if (value.kind == LoweredValueKind::LOCAL) {
+            const auto* local = static_cast<const CHIR::LocalVar*>(value.value);
+            const auto* expr = local->GetExpr();
+            if (expr->GetExprKind() == CHIR::ExprKind::ALLOCATE &&
+                !static_cast<const CHIR::Allocate*>(expr)->GetType()->IsClass()) {
+                AddStackPointer(point, context->placement.GetLocation(id), stackGrowth);
+            } else {
+                RecordLocal(*context, point, id, *value.value->GetType());
+            }
         }
     }
     Append(*context, std::move(point));

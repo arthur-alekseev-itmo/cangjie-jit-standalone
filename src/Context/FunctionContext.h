@@ -23,7 +23,7 @@ struct CodegenContext {
 };
 
 struct LabelCollection {
-    std::vector<asmjit::Label> blocks; // Indexed by LoweredBlockID.
+    std::vector<asmjit::Label> blocks;
     asmjit::Label entry;
     asmjit::Label exit;
 };

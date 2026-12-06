@@ -1,14 +1,26 @@
 #include "CompileBlock.h"
+#include "Codegen/Expression/CompileAllocate.h"
 #include "Context/FunctionContext.h"
+#include "cangjie/CHIR/IR/Expression/Expression.h"
 
-void CompileBlock::Compile(FunctionContext* context, LoweredBlockID id, const LoweredBlock& block) {
-    context->codegen.assembler.bind(context->labels.blocks[id]);
+void CompileBlock::Compile(FunctionContext* context, LoweredBlockID id, LoweredBlock& block) {
+    auto& assembler = context->codegen.assembler;
+    assembler.bind(context->labels.blocks[id]);
 
-    for (const auto& instruction : block.instructions) {
+    for (auto& instruction : block.instructions) {
+        const auto comment = instruction.instruction->ToString(0);
+        assembler.setInlineComment(comment.c_str());
         CompileExpression(context, instruction);
+        assembler.resetInlineComment();
     }
 }
 
-void CompileBlock::CompileExpression(FunctionContext*, const LoweredInstruction&) {
-    // TODO
+void CompileBlock::CompileExpression(FunctionContext* context, LoweredInstruction& instruction) {
+    switch (instruction.instruction->GetExprKind()) {
+        case CHIR::ExprKind::ALLOCATE:
+            CompileAllocate::Compile(context, &instruction);
+            break;
+        default:
+            break;
+    }
 }

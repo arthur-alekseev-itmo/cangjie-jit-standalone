@@ -46,8 +46,8 @@ Liveness LivenessAnalysis::Run(const ValueNumeration& numeration, const LoweredF
     // The pipeline IDs include hidden ABI parameters; body-local IDs do not.
     std::vector<LowValID> value_ids;
     value_ids.reserve(body.values.size());
-    for (auto* value : body.values) {
-        value_ids.push_back(numeration.GetId(value));
+    for (LowValID id = 0; id < body.values.size(); ++id) {
+        value_ids.push_back(numeration.GetBodyId(id));
     }
     BitSet implicit_uses;
     const auto& params = numeration.GetSignature().params;

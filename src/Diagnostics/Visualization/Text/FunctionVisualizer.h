@@ -35,7 +35,7 @@ inline void PrintList(std::ostream& out, const Range& values, PrintElement print
 inline void PrintLoweredBody(std::ostream& out, const LoweredFunctionBody& body, const ValueNumeration& values,
     Liveness& liveness, ValuePlacement& placement) {
     const auto print_block = [](std::ostream& stream, LoweredBlockID id) { stream << 'b' << id; };
-    const auto print_value = [&](std::ostream& stream, LowValID id) { stream << '%' << values.GetId(body.values[id]); };
+    const auto print_value = [&](std::ostream& stream, LowValID id) { stream << '%' << values.GetBodyId(id); };
     std::vector<std::string> rows;
     BitSet active;
     size_t width = 0;

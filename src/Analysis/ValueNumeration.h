@@ -11,6 +11,7 @@ public:
     ValueNumeration(const LoweredSignature& signature, std::vector<LoweredValue> numberedValues, LowValID parameterCount);
 
     LowValID GetId(const CHIR::Value* value) const noexcept;
+    LowValID GetBodyId(LowValID id) const noexcept { return _bodyToId[id]; }
     LowValID GetParamId(size_t paramIndex) const noexcept;
     const LoweredValue& GetValue(LowValID id) const noexcept;
     const LoweredSignature& GetSignature() const noexcept;
@@ -20,12 +21,14 @@ public:
     LowValID GetValueCount() const noexcept;
 
 private:
+    friend class ValueNumerator;
     const LoweredSignature* _signature;
     LowValID _parameterOffset;
     LowValID _localOffset;
     LowValID _endOffset;
     std::unordered_map<const CHIR::Value*, LowValID> _valueToId;
     std::vector<LoweredValue> _idToValue;
+    std::vector<LowValID> _bodyToId;
 };
 
 class ValueNumerator final {

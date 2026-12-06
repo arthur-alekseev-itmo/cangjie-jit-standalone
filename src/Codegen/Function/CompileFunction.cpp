@@ -28,7 +28,7 @@ constexpr uint32_t ENTRY_CHECK_ADJUSTED_SIZE = ENTRY_CHECK_FRAME_SIZE + 2 * size
 CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* function) {
     const auto signature = LowerSignature(context->types).Run(*function);
     // TODO: Calculate lowered values for calls that need Boxing
-    const auto body = LowerBody(function);
+    auto body = LowerBody(function, signature.indirectReturn);
     auto numeration = ValueNumerator::Run(body, signature);
     auto liveness = LivenessAnalysis::Run(numeration, body);
     auto interference = InterferenceGraphBuilder::Run(numeration, liveness);
@@ -81,6 +81,20 @@ void CompileFunction::EmitPrologue(FunctionContext* context) {
     assembler.bind(frameReady);
     assembler.sub(x86::rsp, stackSize - sizeof(uint64_t));
 
+    // Frame-backed Allocate objects are roots for the full body. Initialize
+    // their reference fields before any body safepoint can scan them.
+    for (LowValID id = context->numeration->GetLocalOffset(); id < context->numeration->GetValueCount(); ++id) {
+        const auto& value = context->numeration->GetValue(id);
+        if (value.kind != LoweredValueKind::FRAME_STORAGE) {
+            continue;
+        }
+        const auto& layout = context->global->types.Get(value.storage_type);
+        const auto* slot = context->placement.GetLocation(id).AsStack();
+        for (auto leaf : layout.referenceOffsets) {
+            assembler.mov(x86::qword_ptr(x86::rbp, -static_cast<int32_t>(slot->index + *layout.size - leaf)), 0);
+        }
+    }
+
     EmitSaveRegs(context);
     EmitArgumentStore(context);
 }
@@ -103,7 +117,7 @@ void CompileFunction::EmitRestoreRegs(FunctionContext* context) {
     // TODO
 }
 
-void CompileFunction::EmitBody(FunctionContext* context, const LoweredFunctionBody& body) {
+void CompileFunction::EmitBody(FunctionContext* context, LoweredFunctionBody& body) {
     auto& assembler = context->codegen.assembler;
     auto& labels = context->labels.blocks;
     labels.reserve(body.blocks.size());
@@ -118,7 +132,7 @@ void CompileFunction::EmitBody(FunctionContext* context, const LoweredFunctionBo
     }
 }
 
-CodeAddress CompileFunction::CompileImpl(FunctionContext* context, const LoweredFunctionBody& body) {
+CodeAddress CompileFunction::CompileImpl(FunctionContext* context, LoweredFunctionBody& body) {
     context->codegen.assembler.embedUInt32(0);
     EmitPrologue(context);
     EmitBody(context, body);

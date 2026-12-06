@@ -8,6 +8,7 @@
 namespace Cangjie::CHIR {
 class Expression;
 class Function;
+class Type;
 class Value;
 }
 
@@ -26,11 +27,16 @@ struct LoweredBlock {
     std::vector<LoweredBlockID> successors;
 };
 
+struct BodyValue {
+    const Cangjie::CHIR::Value* value;
+    const Cangjie::CHIR::Type* storage_type; // Non-null for synthetic frame storage.
+};
+
 struct LoweredFunctionBody {
     std::vector<LoweredBlock> blocks;
     LoweredBlockID entrypoint;
-    std::vector<const Cangjie::CHIR::Value*> values;
+    std::vector<BodyValue> values;
 };
 
-LoweredFunctionBody LowerBody(const Cangjie::CHIR::Function* function);
+LoweredFunctionBody LowerBody(const Cangjie::CHIR::Function* function, bool indirect_return = false);
 bool IsFullCallClobberSet(const std::vector<Location>& clobbers);
