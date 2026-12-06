@@ -127,6 +127,27 @@ void MemoryUtils::Move(FunctionContext* context, const Location& from, const Loc
     MoveOperands(context->codegen.assembler, ToOperand(from, width, bytes), ToOperand(to, width, bytes), width, workbench);
 }
 
+void MemoryUtils::MoveImmediate(FunctionContext* context, uint64_t bits, const Location& to,
+    OperandWidth width, GPRegisterType workbench) {
+    auto& assembler = context->codegen.assembler;
+    const auto bytes = OperandBytes(width);
+    const auto destination = ToOperand(to, width, bytes);
+    if (width != OperandWidth::QWORD) {
+        bits &= (uint64_t{1} << (8 * bytes)) - 1;
+    }
+    const auto value = __builtin_bit_cast(int64_t, bits);
+    // A memory destination only accepts a sign-extended imm32 for a 64-bit move.
+    const bool wideImmediate = width == OperandWidth::QWORD &&
+        (value < std::numeric_limits<int32_t>::min() || value > std::numeric_limits<int32_t>::max());
+    if (to.AsSimdRegister() || (destination.isMem() && wideImmediate)) {
+        const auto scratch = GpOperand(workbench, width);
+        JIT_CHECKED(!assembler.mov(scratch, value));
+        MoveOperands(assembler, scratch, destination, width, workbench);
+        return;
+    }
+    JIT_CHECKED(!assembler.emit(x86::Inst::kIdMov, destination, asmjit::Imm(value)));
+}
+
 void MemoryUtils::Load(FunctionContext* context, const Location& address, const Location& to,
     OperandWidth width, GPRegisterType address_register) {
     auto& assembler = context->codegen.assembler;

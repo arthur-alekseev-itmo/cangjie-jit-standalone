@@ -27,7 +27,7 @@ size_t TypeUtils::IntegerWidth(const CHIR::Type* type) noexcept {
         case T::TYPE_INT32: case T::TYPE_UINT32: return 32;
         case T::TYPE_INT64: case T::TYPE_UINT64:
         case T::TYPE_INT_NATIVE: case T::TYPE_UINT_NATIVE: return 64;
-        default: return 0;
+        default: JIT_FAIL("Unknown type for width");
     }
 }
 

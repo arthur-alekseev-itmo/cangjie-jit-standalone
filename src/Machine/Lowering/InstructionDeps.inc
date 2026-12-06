@@ -15,5 +15,6 @@ INSTRUCTION_DEPS(TRY_RAW_ARRAY_ALLOCATE, CallClobbers())
 INSTRUCTION_DEPS(ALLOCATE, IsClassAllocation(instruction) ? CallClobbers() : std::vector<Location>{GpClobber(GPRegisterType::R11)})
 INSTRUCTION_DEPS(TRY_ALLOCATE, IsClassAllocation(instruction) ? CallClobbers() : std::vector<Location>{})
 
+INSTRUCTION_DEPS(CONSTANT, {GpClobber(GPRegisterType::R11)})
 INSTRUCTION_DEPS(LOAD, {GpClobber(GPRegisterType::R11)})
 INSTRUCTION_DEPS(STORE, {GpClobber(GPRegisterType::R11), GpClobber(GPRegisterType::R10)})

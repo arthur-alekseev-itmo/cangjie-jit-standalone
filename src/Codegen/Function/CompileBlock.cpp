@@ -1,6 +1,7 @@
 #include "CompileBlock.h"
 #include "Codegen/Expression/CompileAllocate.h"
 #include "Codegen/Expression/CompileApply.h"
+#include "Codegen/Expression/CompileConstant.h"
 #include "Codegen/Expression/CompileLoad.h"
 #include "Codegen/Expression/CompileStore.h"
 #include "Context/FunctionContext.h"
@@ -25,6 +26,9 @@ void CompileBlock::CompileExpression(FunctionContext* context, LoweredInstructio
             break;
         case CHIR::ExprKind::APPLY:
             CompileApply::Compile(context, &instruction);
+            break;
+        case CHIR::ExprKind::CONSTANT:
+            CompileConstant::Compile(context, &instruction);
             break;
         case CHIR::ExprKind::LOAD:
             CompileLoad::Compile(context, &instruction);
