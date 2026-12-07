@@ -23,8 +23,17 @@ Location GpClobber(GPRegisterType reg) {
     return Location::GpRegister(static_cast<size_t>(reg), reg, OperandWidth::QWORD);
 }
 
+std::vector<Location> CallClobbers();
+
 std::vector<Location> BinopClobbers(const CHIR::Expression& instruction) {
     const auto& binop = static_cast<const CHIR::BinaryExpressionBase&>(instruction);
+    if (binop.GetOpKind() == CHIR::BinaryExprKind::EXP) {
+        if (TypeUtils::IsFloating(binop.GetLHSOperand()->GetType())) {
+            return CallClobbers();
+        }
+        return {GpClobber(GPRegisterType::RAX), GpClobber(GPRegisterType::RDX),
+            GpClobber(GPRegisterType::R10), GpClobber(GPRegisterType::R11)};
+    }
     if (!TypeUtils::IsFloating(binop.GetLHSOperand()->GetType())) {
         using Kind = CHIR::BinaryExprKind;
         switch (binop.GetOpKind()) {

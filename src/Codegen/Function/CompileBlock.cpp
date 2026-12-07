@@ -11,6 +11,7 @@
 #include "Codegen/Expression/CompileLoad.h"
 #include "Codegen/Expression/CompileNumericCast.h"
 #include "Codegen/Expression/CompileStore.h"
+#include "Codegen/Expression/CompileUnary.h"
 #include "Context/FunctionContext.h"
 #include "cangjie/CHIR/IR/Expression/Expression.h"
 #include "JitAssert.h"
@@ -44,6 +45,7 @@ void CompileBlock::CompileExpression(
         case CHIR::ExprKind::MUL:
         case CHIR::ExprKind::DIV:
         case CHIR::ExprKind::MOD:
+        case CHIR::ExprKind::EXP:
         case CHIR::ExprKind::LSHIFT:
         case CHIR::ExprKind::RSHIFT:
         case CHIR::ExprKind::BITAND:
@@ -56,6 +58,11 @@ void CompileBlock::CompileExpression(
         case CHIR::ExprKind::EQUAL:
         case CHIR::ExprKind::NOTEQUAL:
             CompileBinop::Compile(context, instruction);
+            break;
+        case CHIR::ExprKind::NEG:
+        case CHIR::ExprKind::NOT:
+        case CHIR::ExprKind::BITNOT:
+            CompileUnary::Compile(context, instruction);
             break;
         case CHIR::ExprKind::BRANCH:
             CompileBranch::Compile(context, instruction, block);

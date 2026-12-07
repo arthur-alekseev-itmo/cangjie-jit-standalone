@@ -3,6 +3,7 @@
 #include "JitAssert.h"
 #include "Machine/CallingConvention.h"
 #include "Machine/MemoryUtils.h"
+#include "Runtime/NativePackageLoader.h"
 #include "Utils/TypeUtils.h"
 #include "cangjie/CHIR/IR/Expression/Expression.h"
 
@@ -228,6 +229,79 @@ void CompileIntegerBinop(FunctionContext* context, const CHIR::BinaryExpressionB
     MemoryUtils::Move(context, Scratch(LEFT, width), result, width, RIGHT);
 }
 
+void CompileExp(FunctionContext* context, const CHIR::BinaryExpressionBase& expr, const Location& result) {
+    using Type = CHIR::Type;
+    constexpr auto width = OperandWidth::QWORD;
+    auto* lhs = expr.GetLHSOperand();
+    auto* rhs = expr.GetRHSOperand();
+    const auto lhsKind = lhs->GetType()->GetTypeKind();
+    const auto rhsKind = rhs->GetType()->GetTypeKind();
+    JIT_ASSERT(lhsKind == expr.GetResult()->GetType()->GetTypeKind());
+    auto& a = context->codegen.assembler;
+    if (lhsKind == Type::TYPE_FLOAT64) {
+        JIT_ASSERT(rhsKind == Type::TYPE_FLOAT64 || rhsKind == Type::TYPE_INT64);
+        const bool realExponent = rhsKind == Type::TYPE_FLOAT64;
+        const auto target = context->global->runtime.GetPackageLoader().Resolve("std.core",
+            realExponent ? "CJ_CORE_CPow" : "CJ_CORE_FastPowerDoubleInt64");
+        const auto base = Location::SimdRegister(0, width);
+        const auto stagedExponent = Scratch(RIGHT, width);
+        MemoryUtils::Move(context, context->placement.GetLocation(rhs), stagedExponent, width, LEFT);
+        MemoryUtils::Move(context, context->placement.GetLocation(lhs), base, width, LEFT);
+        const auto exponent = realExponent ? Location::SimdRegister(1, width) : Scratch(GPRegisterType::RDI, width);
+        MemoryUtils::Move(context, stagedExponent, exponent, width, LEFT);
+        JIT_CHECKED(!a.mov(r11, reinterpret_cast<uintptr_t>(target)));
+        JIT_CHECKED(!a.call(r11));
+        MemoryUtils::Move(context, base, result, width, RIGHT);
+        return;
+    }
+
+    JIT_ASSERT(lhsKind == Type::TYPE_INT64 && rhsKind == Type::TYPE_UINT64);
+    MemoryUtils::Move(context, context->placement.GetLocation(lhs), Scratch(LEFT, width), width, RIGHT);
+    MemoryUtils::Move(context, context->placement.GetLocation(rhs), Scratch(RIGHT, width), width, LEFT);
+    const bool saturates = expr.GetOverflowStrategy() == OverflowStrategy::SATURATING;
+    const auto done = a.newLabel();
+    asmjit::Label overflow;
+    if (saturates) {
+        overflow = a.newLabel();
+        const auto haveLimit = a.newLabel();
+        JIT_CHECKED(!a.mov(rdx, INT64_MAX));
+        JIT_CHECKED(!a.test(r10, r10));
+        JIT_CHECKED(!a.jns(haveLimit));
+        JIT_CHECKED(!a.test(r11b, 1));
+        JIT_CHECKED(!a.jz(haveLimit));
+        JIT_CHECKED(!a.not_(rdx)); // Negative base and odd exponent saturate to INT64_MIN.
+        JIT_CHECKED(!a.bind(haveLimit));
+    }
+    // Exponentiation by squaring. Do not square once no exponent bits remain.
+    // As with other integer operators, throwing overflow requires language exception support.
+    const auto loop = a.newLabel();
+    const auto next = a.newLabel();
+    JIT_CHECKED(!a.mov(eax, 1));
+    JIT_CHECKED(!a.test(r11, r11));
+    JIT_CHECKED(!a.jz(done));
+    JIT_CHECKED(!a.bind(loop));
+    JIT_CHECKED(!a.test(r11b, 1));
+    JIT_CHECKED(!a.jz(next));
+    JIT_CHECKED(!a.imul(rax, r10));
+    if (saturates) {
+        JIT_CHECKED(!a.jo(overflow));
+    }
+    JIT_CHECKED(!a.bind(next));
+    JIT_CHECKED(!a.shr(r11, 1));
+    JIT_CHECKED(!a.jz(done));
+    JIT_CHECKED(!a.imul(r10, r10));
+    if (saturates) {
+        JIT_CHECKED(!a.jo(overflow));
+    }
+    JIT_CHECKED(!a.jmp(loop));
+    if (saturates) {
+        JIT_CHECKED(!a.bind(overflow));
+        JIT_CHECKED(!a.mov(rax, rdx));
+    }
+    JIT_CHECKED(!a.bind(done));
+    MemoryUtils::Move(context, Scratch(GPRegisterType::RAX, width), result, width, RIGHT);
+}
+
 void CompileFloatBinop(FunctionContext* context, const CHIR::BinaryExpressionBase& expr, const Location& result) {
     auto* lhs = expr.GetLHSOperand();
     auto* rhs = expr.GetRHSOperand();
@@ -278,6 +352,10 @@ void CompileBinop::Compile(FunctionContext* context, const LoweredInstruction& i
     const auto* type = expr.GetLHSOperand()->GetType();
     const auto* resultType = expr.GetResult()->GetType();
     const auto& result = context->placement.GetLocation(context->numeration->GetBodyId(instruction.defs.front()));
+    if (expr.GetOpKind() == Kind::EXP) {
+        CompileExp(context, expr, result);
+        return;
+    }
     const auto* rhsType = expr.GetRHSOperand()->GetType();
     const bool validOperands = IsShift(expr.GetOpKind()) ? type->IsInteger() && rhsType->IsInteger()
                                                          : type->GetTypeKind() == rhsType->GetTypeKind();
