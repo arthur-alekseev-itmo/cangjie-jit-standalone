@@ -64,6 +64,7 @@ add_library(CompilerFrontend
     src/Codegen/Expression/CompileConstant.cpp
     src/Codegen/Expression/CompileField.cpp
     src/Codegen/Expression/CompileLoad.cpp
+    src/Codegen/Expression/CompileNumericCast.cpp
     src/Codegen/Expression/CompileStore.cpp
     src/Codegen/Function/CompileBlock.cpp
     src/Codegen/Function/CompileFunction.cpp

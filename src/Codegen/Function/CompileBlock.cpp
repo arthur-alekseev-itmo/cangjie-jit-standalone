@@ -4,9 +4,11 @@
 #include "Codegen/Expression/CompileConstant.h"
 #include "Codegen/Expression/CompileField.h"
 #include "Codegen/Expression/CompileLoad.h"
+#include "Codegen/Expression/CompileNumericCast.h"
 #include "Codegen/Expression/CompileStore.h"
 #include "Context/FunctionContext.h"
 #include "cangjie/CHIR/IR/Expression/Expression.h"
+#include "JitAssert.h"
 
 void CompileBlock::Compile(FunctionContext* context, LoweredBlockID id, LoweredBlock& block) {
     auto& assembler = context->codegen.assembler;
@@ -38,10 +40,15 @@ void CompileBlock::CompileExpression(FunctionContext* context, LoweredInstructio
         case CHIR::ExprKind::LOAD:
             CompileLoad::Compile(context, &instruction);
             break;
+        case CHIR::ExprKind::NUMERIC_CAST:
+            CompileNumericCast::Compile(context, &instruction);
+            break;
         case CHIR::ExprKind::STORE:
             CompileStore::Compile(context, &instruction);
             break;
         default:
+            std::cerr << instruction.instruction->ToString(0) << std::endl;
+            JIT_FAIL("Unsupprted instruction");
             break;
     }
 }

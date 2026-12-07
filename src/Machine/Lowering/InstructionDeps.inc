@@ -20,3 +20,5 @@ INSTRUCTION_DEPS(LOAD, {GpClobber(GPRegisterType::R11), GpClobber(GPRegisterType
 INSTRUCTION_DEPS(STORE, {GpClobber(GPRegisterType::R11), GpClobber(GPRegisterType::R10)})
 INSTRUCTION_DEPS(FIELD, {GpClobber(GPRegisterType::R10)})
 INSTRUCTION_DEPS(FIELD_BY_NAME, {GpClobber(GPRegisterType::R10)})
+INSTRUCTION_DEPS(NUMERIC_CAST, {GpClobber(GPRegisterType::R11), GpClobber(GPRegisterType::R10),
+    Location::SimdRegister(0, OperandWidth::QWORD)})
