@@ -1,6 +1,7 @@
 #include "LoweredInstruction.h"
 
 #include "JitAssert.h"
+#include "Utils/TypeUtils.h"
 #include "cangjie/CHIR/IR/Expression/Terminator.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
 #include "cangjie/CHIR/Utils/CHIRCasting.h"
@@ -20,6 +21,30 @@ constexpr size_t CALL_CLOBBERED_SIMD_COUNT = 16;
 
 Location GpClobber(GPRegisterType reg) {
     return Location::GpRegister(static_cast<size_t>(reg), reg, OperandWidth::QWORD);
+}
+
+std::vector<Location> BinopClobbers(const CHIR::Expression& instruction) {
+    const auto& binop = static_cast<const CHIR::BinaryExpressionBase&>(instruction);
+    if (!TypeUtils::IsFloating(binop.GetLHSOperand()->GetType())) {
+        using Kind = CHIR::BinaryExprKind;
+        switch (binop.GetOpKind()) {
+            case Kind::DIV:
+            case Kind::MOD:
+                return {GpClobber(GPRegisterType::RAX), GpClobber(GPRegisterType::RDX), GpClobber(GPRegisterType::R11)};
+            case Kind::LSHIFT:
+            case Kind::RSHIFT:
+                return {GpClobber(GPRegisterType::R10), GpClobber(GPRegisterType::RCX)};
+            default:
+                break;
+        }
+        return {GpClobber(GPRegisterType::R10), GpClobber(GPRegisterType::R11)};
+    }
+    const auto left = Location::SimdRegister(0, OperandWidth::QWORD);
+    const auto right = Location::SimdRegister(1, OperandWidth::QWORD);
+    if (binop.IsComparisonOperator()) {
+        return {left, right, GpClobber(GPRegisterType::R10), GpClobber(GPRegisterType::R11)};
+    }
+    return {left, right};
 }
 
 bool IsClassAllocation(const CHIR::Expression& instruction) {

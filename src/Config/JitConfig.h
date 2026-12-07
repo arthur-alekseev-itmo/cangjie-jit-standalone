@@ -2,7 +2,6 @@
 
 #include "Diagnostics/LoggingConfig.h"
 #include "Types.h"
-#include "cangjie/CHIR/CHIR.h"
 #include "cangjie/CHIR/IR/CHIRBuilder.h"
 #include <string>
 #include <string_view>

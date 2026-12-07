@@ -1,6 +1,7 @@
 #include "CompileBlock.h"
 #include "Codegen/Expression/CompileAllocate.h"
 #include "Codegen/Expression/CompileApply.h"
+#include "Codegen/Expression/CompileBinop.h"
 #include "Codegen/Expression/CompileBranch.h"
 #include "Codegen/Expression/CompileConstant.h"
 #include "Codegen/Expression/CompileDebug.h"
@@ -37,6 +38,24 @@ void CompileBlock::CompileExpression(
             break;
         case CHIR::ExprKind::APPLY:
             CompileApply::Compile(context, &instruction);
+            break;
+        case CHIR::ExprKind::ADD:
+        case CHIR::ExprKind::SUB:
+        case CHIR::ExprKind::MUL:
+        case CHIR::ExprKind::DIV:
+        case CHIR::ExprKind::MOD:
+        case CHIR::ExprKind::LSHIFT:
+        case CHIR::ExprKind::RSHIFT:
+        case CHIR::ExprKind::BITAND:
+        case CHIR::ExprKind::BITOR:
+        case CHIR::ExprKind::BITXOR:
+        case CHIR::ExprKind::LT:
+        case CHIR::ExprKind::LE:
+        case CHIR::ExprKind::GT:
+        case CHIR::ExprKind::GE:
+        case CHIR::ExprKind::EQUAL:
+        case CHIR::ExprKind::NOTEQUAL:
+            CompileBinop::Compile(context, instruction);
             break;
         case CHIR::ExprKind::BRANCH:
             CompileBranch::Compile(context, instruction, block);

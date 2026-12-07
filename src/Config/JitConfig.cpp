@@ -5,10 +5,7 @@
 JitConfig JitConfig::Parse(int argc, char** argv) {
     JitConfig config{
         .cliArgs = {{}, {"jit-program"}},
-        .log = LoggingConfig{
-            .functionLogLevel = FunctionLogLevel::ANALYSIS | FunctionLogLevel::ASM,
-            .logLevel = LogLevel::OFF
-        },
+        .log = {},
         .runtimePath = "libcangjie-runtime.so"
     };
     if (argc > 0) {
@@ -39,6 +36,10 @@ bool JitConfig::HandleArg(std::string_view arg) {
         stackGrowEnabled = true;
     } else if (arg == "--jit-no-stack-grow") {
         stackGrowEnabled = false;
+    } else if (arg == "--jit-log-asm") {
+        log.functionLogLevel = log.functionLogLevel | FunctionLogLevel::ASM;
+    } else if (arg == "--jit-log-analysis") {
+        log.functionLogLevel = log.functionLogLevel | FunctionLogLevel::ANALYSIS;
     } else if (arg == "--jit-runtime-logging=ON") {
         log.runtimeLoggingEnabled = true;
     } else if (arg == "--jit-runtime-logging=OFF") {

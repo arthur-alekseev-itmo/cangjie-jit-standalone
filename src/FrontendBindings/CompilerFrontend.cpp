@@ -12,6 +12,7 @@
 #include "cangjie/FrontendTool/DefaultCompilerInstance.h"
 #include "cangjie/FrontendTool/FrontendTool.h"
 #include "cangjie/FrontendTool/IncrementalCompilerInstance.h"
+#include "cangjie/Utils/ProfileRecorder.h"
 #include "cangjie/Utils/Utils.h"
 
 extern char** environ;
@@ -81,6 +82,10 @@ std::vector<Cangjie::CHIR::Package*> CompilerFrontend::RunFrontend(const std::ve
     if (driver.driverOptions->showUsage || driver.driverOptions->printVersionOnly) {
         driver.ExecuteCompilation();
         return {};
+    }
+
+    if (driver.driverOptions->enableTimer) {
+        Cangjie::Utils::ProfileRecorder::Enable(true, Cangjie::Utils::ProfileRecorder::Type::TIMER);
     }
 
     if (!Cangjie::TempFileManager::Instance().Init(*driver.driverOptions, false)) {

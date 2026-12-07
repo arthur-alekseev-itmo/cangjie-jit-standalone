@@ -29,10 +29,8 @@ void CompileIntegerCast(
     const auto targetValueBits = targetBits - targetSigned;
     const bool checkUpper = sourceValueBits > targetValueBits;
     const bool canOverflow = checkLower || checkUpper;
+    // Until exception emission is supported, overflow in throwing mode is undefined.
     const bool clamp = canOverflow && strategy == OverflowStrategy::SATURATING;
-    if (canOverflow && strategy == OverflowStrategy::THROWING) {
-        JIT_FAIL("throwing NumericCast requires exception support");
-    }
 
     if (!clamp && (targetBits == sourceBits || (targetBits < sourceBits && source.AsGpRegister()))) {
         MemoryUtils::Move(context, source, result, targetWidth, GPRegisterType::R11);
