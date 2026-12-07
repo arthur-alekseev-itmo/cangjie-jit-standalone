@@ -1,9 +1,12 @@
 #include "CompileBlock.h"
 #include "Codegen/Expression/CompileAllocate.h"
 #include "Codegen/Expression/CompileApply.h"
+#include "Codegen/Expression/CompileBranch.h"
 #include "Codegen/Expression/CompileConstant.h"
+#include "Codegen/Expression/CompileDebug.h"
 #include "Codegen/Expression/CompileExit.h"
 #include "Codegen/Expression/CompileField.h"
+#include "Codegen/Expression/CompileGoTo.h"
 #include "Codegen/Expression/CompileLoad.h"
 #include "Codegen/Expression/CompileNumericCast.h"
 #include "Codegen/Expression/CompileStore.h"
@@ -18,12 +21,16 @@ void CompileBlock::Compile(FunctionContext* context, LoweredBlockID id, LoweredB
     for (auto& instruction : block.instructions) {
         const auto comment = instruction.instruction->ToString(0);
         assembler.setInlineComment(comment.c_str());
-        CompileExpression(context, instruction);
+        CompileExpression(context, instruction, block);
         assembler.resetInlineComment();
     }
 }
 
-void CompileBlock::CompileExpression(FunctionContext* context, LoweredInstruction& instruction) {
+void CompileBlock::CompileExpression(
+    FunctionContext* context,
+    LoweredInstruction& instruction,
+    const LoweredBlock& block
+) {
     switch (instruction.instruction->GetExprKind()) {
         case CHIR::ExprKind::ALLOCATE:
             CompileAllocate::Compile(context, &instruction);
@@ -31,8 +38,14 @@ void CompileBlock::CompileExpression(FunctionContext* context, LoweredInstructio
         case CHIR::ExprKind::APPLY:
             CompileApply::Compile(context, &instruction);
             break;
+        case CHIR::ExprKind::BRANCH:
+            CompileBranch::Compile(context, instruction, block);
+            break;
         case CHIR::ExprKind::CONSTANT:
             CompileConstant::Compile(context, &instruction);
+            break;
+        case CHIR::ExprKind::DEBUGEXPR:
+            CompileDebug::Compile();
             break;
         case CHIR::ExprKind::EXIT:
             CompileExit::Compile(context);
@@ -40,6 +53,9 @@ void CompileBlock::CompileExpression(FunctionContext* context, LoweredInstructio
         case CHIR::ExprKind::FIELD:
         case CHIR::ExprKind::FIELD_BY_NAME:
             CompileField::Compile(context, &instruction);
+            break;
+        case CHIR::ExprKind::GOTO:
+            CompileGoTo::Compile(context, block);
             break;
         case CHIR::ExprKind::LOAD:
             CompileLoad::Compile(context, &instruction);

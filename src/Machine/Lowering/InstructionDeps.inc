@@ -16,6 +16,7 @@ INSTRUCTION_DEPS(ALLOCATE, IsClassAllocation(instruction) ? CallClobbers() : std
 INSTRUCTION_DEPS(TRY_ALLOCATE, IsClassAllocation(instruction) ? CallClobbers() : std::vector<Location>{})
 
 INSTRUCTION_DEPS(CONSTANT, {GpClobber(GPRegisterType::R11)})
+INSTRUCTION_DEPS(BRANCH, {GpClobber(GPRegisterType::R11)})
 INSTRUCTION_DEPS(LOAD, {GpClobber(GPRegisterType::R11), GpClobber(GPRegisterType::R10)})
 INSTRUCTION_DEPS(STORE, {GpClobber(GPRegisterType::R11), GpClobber(GPRegisterType::R10)})
 INSTRUCTION_DEPS(FIELD, {GpClobber(GPRegisterType::R10)})
