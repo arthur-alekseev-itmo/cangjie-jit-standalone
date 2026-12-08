@@ -59,10 +59,12 @@ add_library(CompilerFrontend
     src/Config/JitConfig.cpp
     src/Diagnostics/StreamLogger.cpp
     src/Codegen/Runner.cpp
+    src/Codegen/RuntimeCalls.cpp
     src/Codegen/Expression/CompileAllocate.cpp
     src/Codegen/Expression/CompileApply.cpp
     src/Codegen/Expression/CompileBinop.cpp
     src/Codegen/Expression/CompileBranch.cpp
+    src/Codegen/Expression/CompileClassStaticCast.cpp
     src/Codegen/Expression/CompileConstant.cpp
     src/Codegen/Expression/CompileDebug.cpp
     src/Codegen/Expression/CompileException.cpp
@@ -70,6 +72,8 @@ add_library(CompilerFrontend
     src/Codegen/Expression/CompileField.cpp
     src/Codegen/Expression/CompileGoTo.cpp
     src/Codegen/Expression/CompileLoad.cpp
+    src/Codegen/Expression/CompileInstanceOf.cpp
+    src/Codegen/Expression/CompileIntrinsic.cpp
     src/Codegen/Expression/CompileNumericCast.cpp
     src/Codegen/Expression/CompileStore.cpp
     src/Codegen/Expression/CompileUnary.cpp

@@ -1,10 +1,8 @@
 #include "CompileFunctionStub.h"
 
-#include "Codegen/Function/CompileFunction.h"
-#include "PublishFunction.h"
+#include "CompileFunction.h"
 #include "Context/GlobalContext.h"
 #include "JitAssert.h"
-#include "Machine/CallingConvention.h"
 #include "asmjit/x86.h"
 
 #include <exception>
@@ -48,7 +46,7 @@ void TransferArguments(Assembler& assembler, bool save) {
     }
 }
 
-uint32_t EmitStub(Assembler& assembler, GlobalContext& context, FunctionEntry& entry) {
+void EmitStub(Assembler& assembler, GlobalContext& context, FunctionEntry& entry) {
     const auto slow = assembler.newLabel();
     assembler.mov(r11, reinterpret_cast<CodeAddress>(&entry.target));
     assembler.mov(r11, qword_ptr(r11));
@@ -73,38 +71,11 @@ uint32_t EmitStub(Assembler& assembler, GlobalContext& context, FunctionEntry& e
     assembler.mov(rax, reinterpret_cast<CodeAddress>(context.runtime.GetBindings()->GetCangjieToNativeStub()));
     assembler.call(rax);
     // C2N removes its two setup words. The caller's stack arguments never move.
-    const auto resume = static_cast<uint32_t>(assembler.offset() - PublishFunction::PREFIX_SIZE);
     assembler.mov(r11, rax);
     TransferArguments(assembler, false);
     assembler.mov(rsp, rbp);
     assembler.pop(rbp);
     assembler.jmp(r11);
-    return resume;
-}
-
-void RecordStubArguments(GlobalContext& context, const CHIR::Function& function, JitMetadata::Safepoint& point) {
-    const auto signature = LowerSignature(context.types).Run(function);
-    if (signature.indirectReturn && context.runtime.IsStackGrowthEnabled()) {
-        point.stackPointers.push_back(JitMetadata::FrameSlot{-GP_SLOT_START});
-    }
-    const auto abi = SystemVCallingConvention::GetPlacement(signature);
-    for (size_t i = 0; i < signature.params.size(); ++i) {
-        const auto& param = signature.params[i];
-        if (param.kind != LoweredParamKind::ORIGINAL ||
-            !(param.type->IsClass() || param.type->IsRef()) ||
-            context.types.Get(param.type).referenceOffsets.empty()) {
-            continue;
-        }
-        const auto& location = abi.parameterLocations[i];
-        // The slow path restores arguments from these slots after the C2N call.
-        if (const auto* gp = location.AsGpRegister()) {
-            point.heap.roots.push_back(JitMetadata::FrameSlot{-GP_SLOT_START - static_cast<int32_t>(gp->index * 8)});
-        } else {
-            const auto* stack = location.AsIncomingStack();
-            JIT_ASSERT(stack);
-            point.heap.roots.push_back(JitMetadata::FrameSlot{static_cast<int32_t>((2 + stack->index) * 8)});
-        }
-    }
 }
 } // namespace
 
@@ -113,14 +84,9 @@ CodeAddress CompileFunctionStub::Compile(GlobalContext& context, FunctionEntry& 
     JIT_ASSERT(codegen.error == asmjit::kErrorOk);
     EmissionErrorHandler error_handler;
     codegen.code.setErrorHandler(&error_handler);
-    auto& assembler = codegen.assembler;
-    assembler.embedUInt32(0);
+    EmitStub(codegen.assembler, context, entry);
 
-    JitMetadata::FunctionMetadata metadata{};
-    const auto resume = EmitStub(assembler, context, entry);
-    metadata.stackMap.frameSize = FRAME_SIZE;
-    auto& point = metadata.stackMap.safepoints.emplace_back();
-    point.resumePC = resume;
-    RecordStubArguments(context, *entry.function, point);
-    return PublishFunction::Publish(context, codegen, metadata);
+    void* target = nullptr;
+    JIT_CHECKED(context.asmjitRuntime.add(&target, &codegen.code) == asmjit::kErrorOk);
+    return reinterpret_cast<CodeAddress>(target);
 }

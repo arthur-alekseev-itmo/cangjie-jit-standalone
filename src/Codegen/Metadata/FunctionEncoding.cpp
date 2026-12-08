@@ -27,6 +27,13 @@ static size_t ULEBWidth(uint64_t value)
     return width;
 }
 
+// TraceInfo uses four u32 offsets in the function descriptor: method, directory,
+// file, and dictionary, all relative to the descriptor start. Each string field
+// points at a zero byte; nonempty strings are supplied by the dictionary instead.
+// The 4-byte-aligned dictionary has a format byte (1) immediately before it, then
+// a u32 entry count. If nonempty, a u32 offset (8) points to a NUL-terminated
+// sequence of entries: string bytes, comma, one-based ULEB128 index assigned
+// in method/directory/file order, skipping empty strings.
 static void WriteTraceInfo(BinaryUtils::Writer& out, const std::optional<TraceInfo>& trace)
 {
     constexpr std::array<size_t, 3> stringFields{8, 12, 16};
@@ -66,6 +73,15 @@ static void WriteTraceInfo(BinaryUtils::Writer& out, const std::optional<TraceIn
 
 namespace JitMetadata {
 
+// Native LSDA: u8 landing-pad base encoding (0xff = function entry), u8 type
+// encoding (0 = absolute pointers), ULEB128 type-table end offset measured from
+// after that field, u8 call-site encoding (1 = ULEB128), then ULEB128 call-site
+// byte length. Each call site is [start, length, landing pad, action], as ULEB128;
+// code offsets are entry-relative, and zero means no landing pad/action.
+// Nonzero actions are one-based byte offsets into the following action table.
+// Each action holds a u8 type selector and an SLEB128 next delta (0 or 1 here,
+// relative to the delta field). After alignment padding come u64 TypeInfo
+// pointers in reverse selector order: selector 1 is last, null is catch-all.
 std::vector<uint8_t> ExceptionTable::Serialize(const std::vector<uintptr_t>& localTypeAddresses) const
 {
     if (catchTypes.size() > UINT8_MAX) {
@@ -124,6 +140,11 @@ std::vector<uint8_t> ExceptionTable::Serialize(const std::vector<uintptr_t>& loc
     return bytes;
 }
 
+// The 28-byte little-endian function descriptor header is: at +0, stack-map
+// rel32; +4, u32 code size; +8/+12/+16/+20, TraceInfo offsets; +24, exception
+// table rel32 (zero if absent). Both rel32 values are relative to their fields.
+// The payload is trace data, the stack map aligned to 4, then the optional
+// exception table aligned to 8. The incoming descriptor link lives at entry - 4.
 std::vector<uint8_t> FunctionMetadata::Serialize(bool stackGrowth,
     const std::vector<uintptr_t>& localTypeAddresses) const
 {
@@ -136,10 +157,10 @@ std::vector<uint8_t> FunctionMetadata::Serialize(bool stackGrowth,
     constexpr size_t exceptionField = 24;
     std::vector<uint8_t> bytes;
     BinaryUtils::Writer out(bytes);
-    out.WriteLE<int32_t>(0); // Field-relative stack map reference, patched below.
+    out.WriteLE<int32_t>(0);
     out.WriteLE(codeSize);
     for (unsigned i = 0; i < 5; ++i) {
-        out.WriteLE<uint32_t>(0); // Trace fields and field-relative EH reference.
+        out.WriteLE<uint32_t>(0); 
     }
     Detail::WriteTraceInfo(out, trace);
     out.Align(4);

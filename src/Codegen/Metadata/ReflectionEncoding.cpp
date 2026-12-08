@@ -5,6 +5,8 @@ namespace JitMetadata::Detail {
 inline constexpr uint8_t GenericParameterKind = 255; // TYPE_KIND_GENERIC_TI (-1).
 inline constexpr uint8_t GenericCustomKind = 254; // TYPE_KIND_GENERIC_CUSTOM (-2).
 
+// Generic parameter (32 bytes, aligned to 8): name pointer at +0, kind tag
+// 255 at +8, u32 upper-bound count at +12, and pointer to the bound array at +16.
 std::vector<size_t> WriteGenericParameters(NativeDataWriter& data,
     const std::vector<GenericParameter>& parameters)
 {
@@ -33,6 +35,11 @@ inline NativeAddress ResolveReflectedType(const NativeDataWriter& data, const Re
     return LocalAddress((index.declaringType ? declaringGenerics : methodGenerics).at(index.index));
 }
 
+// MethodInfo (64 bytes, aligned to 8): name rel64 at +0; u32 flags and two u16
+// counts (parameters, generics) at +8; u64 entry, result type, annotation, and
+// declaring type at +16 through +40; parameter and generic array rel64s at
+// +48/+56. Each 32-byte parameter is [name rel64, u32 index, u32 generic flag,
+// type pointer, annotation pointer]. The generic array holds u64 pointers.
 inline size_t WriteMethod(NativeDataWriter& data, const ReflectedFunction& method, NativeAddress declaringType,
     const std::vector<size_t>& declaringGenerics)
 {
@@ -71,6 +78,8 @@ inline size_t WriteMethod(NativeDataWriter& data, const ReflectedFunction& metho
     return at;
 }
 
+// StaticFieldInfo (40 bytes, aligned to 8): name rel64, u32 flags, 4 bytes of
+// padding, then u64 type, storage address, and annotation.
 inline size_t WriteStaticField(NativeDataWriter& data, const ReflectedField& field)
 {
     if (field.instanceFieldIndex || !field.staticAddress || *field.staticAddress == 0) {
@@ -112,6 +121,13 @@ struct MethodGroups {
     }
 };
 
+// Ordinary type reflection begins with a field-name array rel64, then u32
+// flags, two u16 field counts (instance/static), two u32 method counts
+// (instance/static), and u64 annotation and generic-owner pointers. The
+// 40-byte header is followed by rel64s for instance fields, static fields,
+// instance methods, then static methods. The name array has one rel64 per
+// physical field. Each 16-byte instance field is [u32 flags, u32 physical
+// field index, u64 annotation].
 inline void WriteOrdinaryReflection(NativeDataWriter& data, size_t at, const TypeReflection& reflection,
     NativeAddress declaringType, NativeAddress genericOwner, const std::vector<size_t>& generics, size_t fieldCount)
 {
@@ -168,6 +184,12 @@ inline void WriteOrdinaryReflection(NativeDataWriter& data, size_t at, const Typ
 
 inline bool IsEnumKind(uint8_t kind) { return kind == 23 || kind == 132; } // Enum or temporary enum.
 
+// EnumInfo uses a 16-byte prefix: case-array rel64, u32 flags, u32 case count.
+// Each 16-byte case is [name rel64, u64 constructor type resolver]. With
+// reflection, the header grows to 40 bytes: two u32 method counts
+// (instance/static), then u64 annotation and generic-owner pointers. The
+// tail holds instance and static method rel64s followed by u64 case annotations.
+// Non-enum types use the ordinary reflection layout.
 NativeAddress WriteTypeReflection(NativeDataWriter& data, uint8_t kind, const std::vector<EnumCase>& cases,
     std::optional<uint32_t> enumDebugFlags, const std::optional<TypeReflection>& reflection, NativeAddress declaringType,
     NativeAddress genericOwner, const std::vector<size_t>& generics, size_t fieldCount)
@@ -219,6 +241,9 @@ NativeAddress WriteTypeReflection(NativeDataWriter& data, uint8_t kind, const st
     return LocalAddress(at);
 }
 
+// Generic owner (32 bytes, aligned to 8): name pointer at +0, kind tag 254
+// and u8 parameter count at +8/+9, then pointers to the generic parameter
+// array and owning record at +16/+24.
 NativeAddress WriteGenericOwner(NativeDataWriter& data, std::string_view name, size_t owner,
     const std::vector<size_t>& generics)
 {
@@ -231,6 +256,11 @@ NativeAddress WriteGenericOwner(NativeDataWriter& data, std::string_view name, s
     return LocalAddress(at);
 }
 
+// PackageInfo (72-byte header, aligned to 16): u32 counts at +8, +12, +16,
+// +20 for types, templates, functions, and globals; u8 validity at +24;
+// module, package name, and version rel64s at +32/+40/+48. The tail has one
+// 8-byte entry per member, in that count order: absolute type/template
+// pointers, then rel64s to MethodInfo and StaticFieldInfo records.
 size_t WritePackage(NativeDataWriter& data, const PackageInfo& package)
 {
     constexpr size_t headerSize = 72;

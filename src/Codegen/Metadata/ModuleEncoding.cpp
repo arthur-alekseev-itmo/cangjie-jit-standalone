@@ -3,6 +3,12 @@
 
 namespace JitMetadata {
 
+// Native module metadata is not a single wire record. Its data buffer begins
+// with aligned arrays of TypeInfo, TypeTemplate, and ExtensionData records,
+// followed by their payloads, TypeExt records, and PackageInfo records and
+// payloads. Local absolute pointers are fixed up against the final buffer base.
+// Registration lists (record addresses, generic instances, static root slots,
+// initializers) and per-function descriptor blobs are returned out of band.
 NativeModuleMetadata ModuleMetadata::Serialize(bool stackGrowth) const
 {
     using namespace Detail;

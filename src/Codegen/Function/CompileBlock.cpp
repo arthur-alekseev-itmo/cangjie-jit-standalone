@@ -3,12 +3,15 @@
 #include "Codegen/Expression/CompileApply.h"
 #include "Codegen/Expression/CompileBinop.h"
 #include "Codegen/Expression/CompileBranch.h"
+#include "Codegen/Expression/CompileClassStaticCast.h"
 #include "Codegen/Expression/CompileConstant.h"
 #include "Codegen/Expression/CompileDebug.h"
 #include "Codegen/Expression/CompileException.h"
 #include "Codegen/Expression/CompileExit.h"
 #include "Codegen/Expression/CompileField.h"
 #include "Codegen/Expression/CompileGoTo.h"
+#include "Codegen/Expression/CompileInstanceOf.h"
+#include "Codegen/Expression/CompileIntrinsic.h"
 #include "Codegen/Expression/CompileLoad.h"
 #include "Codegen/Expression/CompileNumericCast.h"
 #include "Codegen/Expression/CompileStore.h"
@@ -77,6 +80,9 @@ void CompileBlock::CompileExpression(
         case CHIR::ExprKind::BITNOT:
             CompileUnary::Compile(context, instruction);
             break;
+        case CHIR::ExprKind::CLASS_STATIC_CAST:
+            CompileClassStaticCast::Compile(*context, instruction);
+            break;
         case CHIR::ExprKind::BRANCH:
             CompileBranch::Compile(context, instruction, block);
             break;
@@ -97,12 +103,15 @@ void CompileBlock::CompileExpression(
             CompileGoTo::Compile(context, block);
             break;
         case CHIR::ExprKind::GET_EXCEPTION:
-        case CHIR::ExprKind::CLASS_STATIC_CAST:
-        case CHIR::ExprKind::INSTANCEOF:
-        case CHIR::ExprKind::INTRINSIC:
-        case CHIR::ExprKind::TRY_INTRINSIC:
         case CHIR::ExprKind::RAISE_EXCEPTION:
             CompileException::Compile(*context, instruction);
+            break;
+        case CHIR::ExprKind::INSTANCEOF:
+            CompileInstanceOf::Compile(*context, instruction);
+            break;
+        case CHIR::ExprKind::INTRINSIC:
+        case CHIR::ExprKind::TRY_INTRINSIC:
+            CompileIntrinsic::Compile(*context, instruction);
             if (instruction.instruction->GetExprKind() == CHIR::ExprKind::TRY_INTRINSIC) {
                 context->codegen.assembler.jmp(context->labels.blocks[block.successors.front()]);
             }

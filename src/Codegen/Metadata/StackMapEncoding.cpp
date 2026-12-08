@@ -17,6 +17,8 @@ inline unsigned BitWidth(uint32_t value)
     return width;
 }
 
+// Stack-map header integers 0..11 fit in one nibble. A nibble of 11 + N
+// introduces an N-byte value in the following 8 * N bits, for N = 1..4.
 inline void WriteStackMapUInt(BinaryUtils::Writer& out, uint32_t value)
 {
     if (value <= 11) {
@@ -117,6 +119,9 @@ struct RootTables {
         out.WriteBits(0, count);
     }
 
+    // Two root dictionaries: [register count, mask width, masks], then
+    // [slot count, base width in bytes, bitmap width, (signed base, bitmap)...].
+    // A slot bitmap's bit i denotes the frame offset base - 8*i.
     void Write(BinaryUtils::Writer& out) const
     {
         const auto regWidth = BitWidth(maxRegisterMask);
@@ -189,6 +194,9 @@ inline uint32_t AddDerived(RootTables& tables, std::vector<RootIndices>& entries
     return start;
 }
 
+// Stack-map prologue: frame size in bytes, slot format (0 = plain bitmap), then
+// a callee-save mask ordered RBX, R12, R13, R14, R15. Each set bit has one spill
+// distance in 8-byte units below the frame base, in mask order.
 inline void WritePrologue(BinaryUtils::Writer& out, const StackMap& map)
 {
     WriteStackMapUInt(out, map.frameSize);
@@ -218,6 +226,16 @@ inline void WritePrologue(BinaryUtils::Writer& out, const StackMap& map)
     }
 }
 
+// After the prologue: row count, index widths in row order, and a padding-bit
+// count followed by zeros. Each byte-aligned row contains a u32 resume PC,
+// then packed indices for heap registers, heap slots, source line, derived roots,
+// and (with stack growth) stack-pointer registers and slots. Indices are
+// one-based (0 = absent); the last index includes any padding to the next byte.
+// Following the rows are the root dictionaries, [line count, line width, lines],
+// and [derived pair count, register/slot index pairs]. A derived index starts
+// a run of one pair per heap root, in register-ID then descending slot order.
+// Zero bits fill the final byte; four zero bytes allow the runtime's read-ahead.
+// Bit fields are written low bits first.
 void WriteStackMap(BinaryUtils::Writer& out, const StackMap& map, bool stackGrowth)
 {
     const auto& safepoints = map.safepoints;

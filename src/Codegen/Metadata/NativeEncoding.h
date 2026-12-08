@@ -26,6 +26,10 @@ inline T NativeCount(size_t value)
     return static_cast<T>(value);
 }
 
+// Native records are zero-filled, aligned, and little-endian. References are
+// either absolute u64 pointers (local ones fixed up after the image is built)
+// or signed i64 displacements from the reference field. Strings are
+// NUL-terminated; pointer arrays are packed u64 values, optionally null-ended.
 class NativeDataWriter {
 public:
     explicit NativeDataWriter(std::vector<uint8_t>& bytes) : out(bytes), bytes_(bytes) {}

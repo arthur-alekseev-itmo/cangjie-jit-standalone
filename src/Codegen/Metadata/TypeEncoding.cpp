@@ -4,6 +4,10 @@
 
 namespace JitMetadata::Detail {
 
+// The TypeInfo GC field is zero for no references, or an inline u64 bitmap
+// tagged by bit 63. Bit i marks payload offset 8*i. If a reference needs bit
+// 63 or higher, the field points to a 4-byte-aligned u32 byte count followed by
+// bitmap bytes with the same bit numbering.
 static NativeAddress WriteGcLayout(NativeDataWriter& data, const GcLayout& layout, uint32_t size)
 {
     if (layout.referenceOffsets.empty()) {
@@ -34,6 +38,8 @@ static NativeAddress WriteGcLayout(NativeDataWriter& data, const GcLayout& layou
     return LocalAddress(start);
 }
 
+// Inner extensions are a null-terminated array of ExtensionData pointers
+// (null if empty). The inherited prefix count is stored in the owning record.
 static NativeAddress WriteInnerExtensions(NativeDataWriter& data, const std::vector<ExtensionIndex>& entries,
     uint16_t inheritedCount)
 {
@@ -45,6 +51,13 @@ static NativeAddress WriteInnerExtensions(NativeDataWriter& data, const std::vec
     }, true);
 }
 
+// TypeInfo (96 bytes, aligned to 16): name pointer at +0; u8 kind/flags at
+// +8/+9, u16 field count at +10, u32 payload size at +12, GC word at +16.
+// +24 is the runtime UUID; +28/+29/+30 are u8 alignment, i8 type argument
+// count, and u16 inherited extension count. The u64 fields at +32 onward are
+// field offsets (u32 array), source generic or finalizer, type arguments,
+// field types, superclass or component type, inner extensions, runtime method
+// table, and reflection, in that order. UUID and method table start at zero.
 void WriteTypeInfo(NativeDataWriter& data, size_t at, const TypeInfo& record, NativeAddress reflection)
 {
     if ((record.superclass && record.componentType) || (record.sourceGeneric && record.finalizer) ||
@@ -84,6 +97,10 @@ void WriteTypeInfo(NativeDataWriter& data, size_t at, const TypeInfo& record, Na
     data.Pointer(at + 88, reflection);
 }
 
+// TypeTemplate (64 bytes, aligned to 16): name pointer at +0; u8 kind/flags
+// at +8/+9, u16 field and parameter counts at +10/+12. The u64 fields from
+// +16 are the field resolver array, superclass resolver, finalizer, reflection,
+// and inner extensions. The u16 inherited extension count is at +56.
 void WriteTypeTemplate(NativeDataWriter& data, size_t at, const TypeTemplate& record, NativeAddress reflection)
 {
     data.Pointer(at, LocalAddress(data.String(record.name)));
@@ -99,6 +116,10 @@ void WriteTypeTemplate(NativeDataWriter& data, size_t at, const TypeTemplate& re
     data.out.PatchLE(at + 56, record.inheritedExtensionCount);
 }
 
+// ExtensionData (40 bytes, aligned to 8): u32 type argument count at +0,
+// u8 concrete-interface flag at +4, u8 direct bit (0x80) at +5, u16 method
+// count at +6. The four u64 fields are target, interface type or resolver,
+// applicability callback, and pointer to the method entry array.
 void WriteExtension(NativeDataWriter& data, size_t at, const ExtensionData& record)
 {
     if ((record.typeArgumentCount == 0) != std::holds_alternative<TypeRef>(record.target)) {
@@ -116,6 +137,9 @@ void WriteExtension(NativeDataWriter& data, size_t at, const ExtensionData& reco
     data.Pointer(at + 32, data.PointerArray(record.methodSlots, [](CodeAddress entry) { return NativeAddress{entry}; }));
 }
 
+// TypeExt (32-byte reservation, aligned to 16): owner pointer at +0, u16
+// version at +8, u32 record size at +12 (17, excluding alignment), then a
+// u8 can-skip-dispatch-refresh flag at +16.
 size_t WriteTypeExt(NativeDataWriter& data, const TypeExt& record)
 {
     const auto at = data.Reserve(32, 16); // Header + one byte, rounded up to 16.
