@@ -41,7 +41,7 @@ void CompileConstant::Compile(FunctionContext* context, LoweredInstruction* inst
         JIT_FAIL("managed string literals are not supported");
     }
     const auto* type = constant.GetResult()->GetType();
-    if (type->IsUnit()) {
+    if (type->IsUnit() || type->IsNothing()) {
         return;
     }
     const auto width = TypeUtils::TypeWidth(type);

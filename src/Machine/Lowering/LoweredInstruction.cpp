@@ -126,6 +126,9 @@ void BodyLowering::CollectBlocks(const CHIR::BlockGroup& body, const CHIR::Value
         entries.emplace(block, lowered.blocks.size());
         source_blocks.push_back(block);
         lowered.blocks.emplace_back();
+        if (block->IsLandingPadBlock()) {
+            lowered.blocks.back().landingPad = block;
+        }
         const auto expressions = block->GetExpressions();
         for (size_t j = 0; j < expressions.size(); ++j) {
             auto* expression = expressions[j];

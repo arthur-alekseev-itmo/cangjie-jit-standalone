@@ -1,6 +1,9 @@
 #include "NativePackageLoader.h"
 
 #include "CangjieRuntimeBindings.h"
+#include "cangjie/CHIR/IR/Type/ClassDef.h"
+#include "cangjie/CHIR/IR/Type/Type.h"
+#include "cangjie/Mangle/CHIRTypeManglingUtils.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -107,4 +110,18 @@ CodeAddress NativePackageLoader::Resolve(std::string_view package, std::string_v
     }
     library.symbols.emplace(std::move(name), address);
     return address;
+}
+
+MapleRuntime::TypeInfo* NativePackageLoader::ResolveClass(const Cangjie::CHIR::ClassType& type) {
+    return ResolveType(type.GetClassDef()->GetPackageName(), type);
+}
+
+MapleRuntime::TypeInfo* NativePackageLoader::ResolveType(std::string_view package, const Cangjie::CHIR::Type& type) {
+    EnsurePackage(std::string(package));
+    const auto mangled_name = Cangjie::CHIR::GetTypeQualifiedName(type, true);
+    auto* info = bindings.GetTypeByName()(mangled_name.c_str());
+    if (!info) {
+        throw std::runtime_error("Cangjie TypeInfo not found: " + mangled_name);
+    }
+    return info;
 }

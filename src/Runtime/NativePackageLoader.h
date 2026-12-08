@@ -8,6 +8,13 @@
 #include <vector>
 
 class CangjieRuntimeBindings;
+namespace MapleRuntime {
+class TypeInfo;
+}
+namespace Cangjie::CHIR {
+class ClassType;
+class Type;
+}
 
 class NativePackageLoader final {
 public:
@@ -15,6 +22,8 @@ public:
     ~NativePackageLoader();
 
     CodeAddress Resolve(std::string_view package, std::string_view mangled_symbol);
+    MapleRuntime::TypeInfo* ResolveClass(const Cangjie::CHIR::ClassType& type);
+    MapleRuntime::TypeInfo* ResolveType(std::string_view package, const Cangjie::CHIR::Type& type);
 
 private:
     struct Library {

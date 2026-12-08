@@ -1,5 +1,6 @@
 #pragma once
 
+#include <unordered_map>
 #include <vector>
 #include "Codegen/Metadata/FunctionMetadata.h"
 #include "Machine/ArgPlacement.h"
@@ -28,6 +29,12 @@ struct LabelCollection {
     asmjit::Label exit;
 };
 
+struct ExceptionCallSite {
+    size_t begin;
+    size_t end;
+    const CHIR::Block* handler;
+};
+
 struct FunctionContext {
     CHIR::Function* function;
     GlobalContext* global;
@@ -39,4 +46,6 @@ struct FunctionContext {
     JitMetadata::FunctionMetadata metadata{};
     const ValueNumeration* numeration = nullptr;
     Liveness* liveness = nullptr;
+    std::vector<ExceptionCallSite> exceptionCalls;
+    std::unordered_map<const CHIR::Block*, size_t> landingPads;
 };

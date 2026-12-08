@@ -112,6 +112,9 @@ void SafepointRecorder::Record(
         } else if (value.kind == LoweredValueKind::LOCAL) {
             const auto* local = static_cast<const CHIR::LocalVar*>(value.value);
             const auto* expr = local->GetExpr();
+            if (expr->GetExprKind() == CHIR::ExprKind::GET_EXCEPTION) {
+                continue; // Runtime-owned ExceptionWrapper, not a managed object.
+            }
             if (expr->GetExprKind() == CHIR::ExprKind::ALLOCATE &&
                 !static_cast<const CHIR::Allocate*>(expr)->GetType()->IsClass()) {
                 AddStackPointer(point, context->placement.GetLocation(id), stackGrowth);
@@ -125,11 +128,8 @@ void SafepointRecorder::Record(
 
 void SafepointRecorder::RecordEntryStackGrow(FunctionContext* context) {
     auto point = MakeSafepoint(*context);
-    if (!context->global->runtime.IsStackGrowthEnabled()) {
-        Append(*context, std::move(point));
-        return;
-    }
-    
+    const auto stack_growth = context->global->runtime.IsStackGrowthEnabled();
+
     const auto& placement = context->argumentLocations;
     const auto& params = context->signature.params;
     for (size_t i = 0; i < params.size(); ++i) {
@@ -137,12 +137,17 @@ void SafepointRecorder::RecordEntryStackGrow(FunctionContext* context) {
         const bool isBasePointer = param.kind == LoweredParamKind::BASE_POINTER;
         const bool isIndirectReturn = param.kind == LoweredParamKind::INDIRECT_RETURN;
         const bool isOriginal = param.kind == LoweredParamKind::ORIGINAL;
+        if (isOriginal && (param.type->IsClass() || param.type->IsRef()) &&
+            !context->global->types.Get(param.type).referenceOffsets.empty()) {
+            point.heap.roots.push_back(RootLocation(placement.GetLocation(i)));
+            continue;
+        }
         const bool isReferenceOrAggregate = isOriginal && (param.type->IsRef() || IsIndirectAggregate(*param.type));
         const bool isOpaquePointer = isOriginal &&
             !isReferenceOrAggregate &&
             param.abiType.kind == LoweredParamTypeKind::POINTER &&
             !context->global->types.Get(param.type).size;
-        if (isBasePointer || isIndirectReturn || isReferenceOrAggregate || isOpaquePointer) {
+        if (stack_growth && (isBasePointer || isIndirectReturn || isReferenceOrAggregate || isOpaquePointer)) {
             point.stackPointers.push_back(RootLocation(placement.GetLocation(i)));
         }
     }

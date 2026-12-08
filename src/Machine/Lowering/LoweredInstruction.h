@@ -6,6 +6,7 @@
 #include <vector>
 
 namespace Cangjie::CHIR {
+class Block;
 class Expression;
 class Function;
 class Type;
@@ -25,6 +26,7 @@ struct LoweredBlock {
     std::vector<LoweredInstruction> instructions;
     std::vector<LoweredBlockID> predecessors;
     std::vector<LoweredBlockID> successors;
+    const Cangjie::CHIR::Block* landingPad = nullptr;
 };
 
 struct BodyValue {

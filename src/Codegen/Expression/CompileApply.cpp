@@ -1,11 +1,14 @@
 #include "CompileApply.h"
 
 #include "Codegen/Function/SafepointRecorder.h"
+#include "Codegen/Metadata/ExceptionEmission.h"
 #include "Context/FunctionContext.h"
 #include "JitAssert.h"
 #include "Machine/CallingConvention.h"
 #include "Machine/MemoryUtils.h"
 #include "cangjie/CHIR/IR/Expression/Expression.h"
+#include "Utils/TypeUtils.h"
+#include "cangjie/CHIR/IR/Expression/Terminator.h"
 
 namespace {
 namespace x86 = asmjit::x86;
@@ -18,7 +21,7 @@ Location OutgoingLocation(const Location& location) {
     return location;
 }
 
-CHIR::Function* GetDirectCallee(const CHIR::Apply& call) {
+CHIR::Function* GetDirectCallee(const CHIR::ApplyBase& call) {
     auto* callee_value = call.GetCallee();
     JIT_ASSERT(callee_value && callee_value->IsFunc());
     auto* callee = static_cast<CHIR::Function*>(callee_value);
@@ -35,18 +38,19 @@ CodeAddress ResolveTarget(GlobalContext& global, CHIR::Function* callee) {
 }
 
 void ValidateSignature(const LoweredSignature& signature, size_t argument_count) {
-    JIT_ASSERT((!signature.indirectReturn || signature.returnType->IsUnit() || signature.returnType->IsStruct()) &&
-        (!signature.directReturnType || signature.directReturnType->kind != LoweredParamTypeKind::POINTER));
+    JIT_ASSERT(!signature.indirectReturn || signature.returnType->IsUnit() || signature.returnType->IsNothing() ||
+        signature.returnType->IsStruct());
     const size_t first_arg = signature.indirectReturn ? 1 : 0;
-    JIT_ASSERT(argument_count + first_arg == signature.params.size());
-    for (size_t i = first_arg; i < signature.params.size(); ++i) {
+    JIT_ASSERT(argument_count + first_arg <= signature.params.size());
+    for (size_t i = first_arg; i < first_arg + argument_count; ++i) {
         const auto& param = signature.params[i];
-        JIT_ASSERT(param.kind == LoweredParamKind::ORIGINAL && param.abiType.kind != LoweredParamTypeKind::POINTER);
+        JIT_CHECKED(param.kind == LoweredParamKind::ORIGINAL &&
+            (param.abiType.kind != LoweredParamTypeKind::POINTER || TypeUtils::StripRef(param.type)->IsClass()));
     }
 }
 
 size_t OutgoingStackSize(const LoweredSignature& signature, const ArgPlacement& abi) {
-    return abi.stackSize + (signature.returnType->IsUnit() ? 16 : 0);
+    return abi.stackSize + ((signature.returnType->IsUnit() || signature.returnType->IsNothing()) ? 16 : 0);
 }
 
 void PrepareStructResult(FunctionContext* context, LowValID result, const CHIR::Type* type) {
@@ -97,11 +101,14 @@ void EmitCall(
     FunctionContext* context,
     CHIR::Expression* instruction,
     CodeAddress target,
-    std::optional<LowValID> struct_result
+    std::optional<LowValID> struct_result,
+    const CHIR::Block* handler
 ) {
     auto& assembler = context->codegen.assembler;
     assembler.mov(x86::r11, target);
+    const auto begin = assembler.offset();
     assembler.call(x86::r11);
+    ExceptionEmission::RecordCall(*context, begin, handler);
     SafepointRecorder::Record(context, instruction, struct_result);
 }
 
@@ -121,7 +128,9 @@ void CompleteCall(FunctionContext* context, const LoweredInstruction& apply, con
 } // namespace
 
 void CompileApply::Compile(FunctionContext* context, LoweredInstruction* apply) {
-    const auto& call = static_cast<const CHIR::Apply&>(*apply->instruction);
+    const auto& call = static_cast<const CHIR::ApplyBase&>(*apply->instruction);
+    const auto* handler = call.GetExprKind() == CHIR::ExprKind::TRY_APPLY
+        ? static_cast<const CHIR::TryApply&>(call).GetErrorBlock() : nullptr;
     auto* callee = GetDirectCallee(call);
     const auto signature = LowerSignature(context->global->types).Run(*callee);
     const auto args = call.GetArgs();
@@ -135,6 +144,30 @@ void CompileApply::Compile(FunctionContext* context, LoweredInstruction* apply) 
     const auto target = ResolveTarget(*context->global, callee);
 
     PrepareArguments(context, args, signature, abi, struct_result);
-    EmitCall(context, apply->instruction, target, struct_result);
+    const auto first_hidden = args.size() + (signature.indirectReturn ? 1 : 0);
+    for (auto i = first_hidden; i < signature.params.size(); ++i) {
+        const auto kind = signature.params[i].kind;
+        const auto* parent = callee->GetParentCustomTypeDef();
+        JIT_CHECKED(kind == LoweredParamKind::THIS_TYPE_INFO || (kind == LoweredParamKind::OUTER_TYPE_INFO && parent));
+        const auto* type = kind == LoweredParamKind::THIS_TYPE_INFO ? call.GetThisType() : parent->GetType();
+        const bool dead_outer = kind == LoweredParamKind::OUTER_TYPE_INFO &&
+            !callee->IsImportedFunc() && !callee->IsInExtend() && parent->IsStruct() &&
+            parent->GetGenericTypeParams().empty() && (callee->IsConstructor() || callee->IsMemberFunc());
+        MapleRuntime::TypeInfo* info = nullptr;
+        if (!dead_outer) {
+            JIT_CHECKED(type && !type->IsGenericRelated());
+            type = TypeUtils::StripRef(type);
+            auto& packages = context->global->runtime.GetPackageLoader();
+            if (type->IsClass()) {
+                info = packages.ResolveClass(static_cast<const CHIR::ClassType&>(*type));
+            } else {
+                JIT_CHECKED(callee->IsImportedFunc());
+                info = packages.ResolveType(callee->GetPackageName(), *type);
+            }
+        }
+        MemoryUtils::MoveImmediate(context, reinterpret_cast<uintptr_t>(info),
+            OutgoingLocation(abi.parameterLocations[i]), OperandWidth::QWORD, SCRATCH);
+    }
+    EmitCall(context, apply->instruction, target, struct_result, handler);
     CompleteCall(context, *apply, signature, abi);
 }

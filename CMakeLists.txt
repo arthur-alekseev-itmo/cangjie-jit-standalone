@@ -65,6 +65,7 @@ add_library(CompilerFrontend
     src/Codegen/Expression/CompileBranch.cpp
     src/Codegen/Expression/CompileConstant.cpp
     src/Codegen/Expression/CompileDebug.cpp
+    src/Codegen/Expression/CompileException.cpp
     src/Codegen/Expression/CompileExit.cpp
     src/Codegen/Expression/CompileField.cpp
     src/Codegen/Expression/CompileGoTo.cpp
@@ -79,6 +80,7 @@ add_library(CompilerFrontend
     src/Codegen/Function/FunctionAbi.cpp
     src/Codegen/Function/SafepointRecorder.cpp
     src/Codegen/Metadata/FunctionEncoding.cpp
+    src/Codegen/Metadata/ExceptionEmission.cpp
     src/Codegen/Metadata/ModuleEncoding.cpp
     src/Codegen/Metadata/ReflectionEncoding.cpp
     src/Codegen/Metadata/StackMapEncoding.cpp

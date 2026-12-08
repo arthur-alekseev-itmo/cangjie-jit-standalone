@@ -9,7 +9,7 @@ CodeAddress PublishFunction::Publish(
     auto& assembler = codegen.assembler;
     metadata.codeSize = static_cast<uint32_t>(BinaryUtils::Relative32(PREFIX_SIZE, assembler.offset()));
 
-    assembler.align(asmjit::AlignMode::kData, PREFIX_SIZE);
+    assembler.align(asmjit::AlignMode::kData, metadata.exceptions ? alignof(uint64_t) : PREFIX_SIZE);
     const auto link = BinaryUtils::Relative32(0, assembler.offset());
     const auto descriptor = metadata.Serialize(global.runtime.IsStackGrowthEnabled(), {});
     assembler.embed(descriptor.data(), descriptor.size());

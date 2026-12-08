@@ -1,4 +1,5 @@
 #include "CompileFunction.h"
+#include "Codegen/Metadata/ExceptionEmission.h"
 #include <unordered_map>
 #include "Codegen/Function/CompileBlock.h"
 #include "PublishFunction.h"
@@ -136,6 +137,7 @@ CodeAddress CompileFunction::CompileImpl(FunctionContext* context, LoweredFuncti
     EmitPrologue(context);
     EmitBody(context, body);
     EmitEpilogue(context);
+    ExceptionEmission::Finalize(*context);
     return PublishFunction::Publish(*context->global, context->codegen, context->metadata);
 }
 

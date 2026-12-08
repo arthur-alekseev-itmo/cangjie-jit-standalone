@@ -82,17 +82,16 @@ std::vector<uint8_t> ExceptionTable::Serialize(const std::vector<uintptr_t>& loc
             throw std::invalid_argument("invalid native exception range");
         }
         previousEnd = range.end;
-        size_t action = 0;
-        // Reverse the chain so a nonterminal action can reach the preceding
-        // two-byte record with a one-byte signed delta from the end of itself.
-        for (auto it = range.catches.rbegin(); it != range.catches.rend(); ++it) {
-            if (it->selector == 0 || it->selector > catchTypes.size()) {
+        const auto action = range.catches.empty() ? 0 : actionsOut.Offset() + 1;
+        // The native runtime measures the SLEB128 delta from its first byte,
+        // not from the end of the field. The next selector is one byte ahead.
+        for (size_t i = 0; i < range.catches.size(); ++i) {
+            const auto selector = range.catches[i].selector;
+            if (selector == 0 || selector > catchTypes.size()) {
                 throw std::invalid_argument("invalid native exception selector");
             }
-            const auto next = actionsOut.Offset() + 1;
-            actionsOut.WriteLE(it->selector);
-            actionsOut.WriteLE<uint8_t>(action == 0 ? 0 : 0x7c); // SLEB128 -4.
-            action = next;
+            actionsOut.WriteLE(selector);
+            actionsOut.WriteLE<uint8_t>(i + 1 == range.catches.size() ? 0 : 1);
         }
         sitesOut.WriteULEB128(range.begin);
         sitesOut.WriteULEB128(range.end - range.begin);

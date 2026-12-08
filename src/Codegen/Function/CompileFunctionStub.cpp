@@ -4,6 +4,7 @@
 #include "PublishFunction.h"
 #include "Context/GlobalContext.h"
 #include "JitAssert.h"
+#include "Machine/CallingConvention.h"
 #include "asmjit/x86.h"
 
 #include <exception>
@@ -80,6 +81,31 @@ uint32_t EmitStub(Assembler& assembler, GlobalContext& context, FunctionEntry& e
     assembler.jmp(r11);
     return resume;
 }
+
+void RecordStubArguments(GlobalContext& context, const CHIR::Function& function, JitMetadata::Safepoint& point) {
+    const auto signature = LowerSignature(context.types).Run(function);
+    if (signature.indirectReturn && context.runtime.IsStackGrowthEnabled()) {
+        point.stackPointers.push_back(JitMetadata::FrameSlot{-GP_SLOT_START});
+    }
+    const auto abi = SystemVCallingConvention::GetPlacement(signature);
+    for (size_t i = 0; i < signature.params.size(); ++i) {
+        const auto& param = signature.params[i];
+        if (param.kind != LoweredParamKind::ORIGINAL ||
+            !(param.type->IsClass() || param.type->IsRef()) ||
+            context.types.Get(param.type).referenceOffsets.empty()) {
+            continue;
+        }
+        const auto& location = abi.parameterLocations[i];
+        // The slow path restores arguments from these slots after the C2N call.
+        if (const auto* gp = location.AsGpRegister()) {
+            point.heap.roots.push_back(JitMetadata::FrameSlot{-GP_SLOT_START - static_cast<int32_t>(gp->index * 8)});
+        } else {
+            const auto* stack = location.AsIncomingStack();
+            JIT_ASSERT(stack);
+            point.heap.roots.push_back(JitMetadata::FrameSlot{static_cast<int32_t>((2 + stack->index) * 8)});
+        }
+    }
+}
 } // namespace
 
 CodeAddress CompileFunctionStub::Compile(GlobalContext& context, FunctionEntry& entry) {
@@ -95,10 +121,6 @@ CodeAddress CompileFunctionStub::Compile(GlobalContext& context, FunctionEntry& 
     metadata.stackMap.frameSize = FRAME_SIZE;
     auto& point = metadata.stackMap.safepoints.emplace_back();
     point.resumePC = resume;
-    const auto* return_type = entry.function->GetFuncType()->GetReturnType();
-    // The hidden result pointer points into the caller's stack.
-    if (context.runtime.IsStackGrowthEnabled() && (return_type->IsUnit() || return_type->IsStruct())) {
-        point.stackPointers.push_back(JitMetadata::FrameSlot{-GP_SLOT_START});
-    }
+    RecordStubArguments(context, *entry.function, point);
     return PublishFunction::Publish(context, codegen, metadata);
 }

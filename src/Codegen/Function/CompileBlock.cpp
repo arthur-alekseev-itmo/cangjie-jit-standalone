@@ -5,6 +5,7 @@
 #include "Codegen/Expression/CompileBranch.h"
 #include "Codegen/Expression/CompileConstant.h"
 #include "Codegen/Expression/CompileDebug.h"
+#include "Codegen/Expression/CompileException.h"
 #include "Codegen/Expression/CompileExit.h"
 #include "Codegen/Expression/CompileField.h"
 #include "Codegen/Expression/CompileGoTo.h"
@@ -12,6 +13,7 @@
 #include "Codegen/Expression/CompileNumericCast.h"
 #include "Codegen/Expression/CompileStore.h"
 #include "Codegen/Expression/CompileUnary.h"
+#include "Codegen/Metadata/ExceptionEmission.h"
 #include "Context/FunctionContext.h"
 #include "cangjie/CHIR/IR/Expression/Expression.h"
 #include "JitAssert.h"
@@ -19,6 +21,9 @@
 void CompileBlock::Compile(FunctionContext* context, LoweredBlockID id, LoweredBlock& block) {
     auto& assembler = context->codegen.assembler;
     assembler.bind(context->labels.blocks[id]);
+    if (block.landingPad) {
+        ExceptionEmission::BindLandingPad(*context, *block.landingPad);
+    }
 
     for (auto& instruction : block.instructions) {
         const auto comment = instruction.instruction->ToString(0);
@@ -35,10 +40,18 @@ void CompileBlock::CompileExpression(
 ) {
     switch (instruction.instruction->GetExprKind()) {
         case CHIR::ExprKind::ALLOCATE:
+        case CHIR::ExprKind::TRY_ALLOCATE:
             CompileAllocate::Compile(context, &instruction);
+            if (instruction.instruction->GetExprKind() == CHIR::ExprKind::TRY_ALLOCATE) {
+                context->codegen.assembler.jmp(context->labels.blocks[block.successors.front()]);
+            }
             break;
         case CHIR::ExprKind::APPLY:
+        case CHIR::ExprKind::TRY_APPLY:
             CompileApply::Compile(context, &instruction);
+            if (instruction.instruction->GetExprKind() == CHIR::ExprKind::TRY_APPLY) {
+                context->codegen.assembler.jmp(context->labels.blocks[block.successors.front()]);
+            }
             break;
         case CHIR::ExprKind::ADD:
         case CHIR::ExprKind::SUB:
@@ -82,6 +95,17 @@ void CompileBlock::CompileExpression(
             break;
         case CHIR::ExprKind::GOTO:
             CompileGoTo::Compile(context, block);
+            break;
+        case CHIR::ExprKind::GET_EXCEPTION:
+        case CHIR::ExprKind::CLASS_STATIC_CAST:
+        case CHIR::ExprKind::INSTANCEOF:
+        case CHIR::ExprKind::INTRINSIC:
+        case CHIR::ExprKind::TRY_INTRINSIC:
+        case CHIR::ExprKind::RAISE_EXCEPTION:
+            CompileException::Compile(*context, instruction);
+            if (instruction.instruction->GetExprKind() == CHIR::ExprKind::TRY_INTRINSIC) {
+                context->codegen.assembler.jmp(context->labels.blocks[block.successors.front()]);
+            }
             break;
         case CHIR::ExprKind::LOAD:
             CompileLoad::Compile(context, &instruction);
