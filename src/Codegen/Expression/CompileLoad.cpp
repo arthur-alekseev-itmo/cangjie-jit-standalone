@@ -1,12 +1,13 @@
 #include "CompileLoad.h"
 
+#include "Codegen/RuntimeCalls.h"
 #include "JitAssert.h"
 #include "Machine/MemoryUtils.h"
 #include "Utils/TypeUtils.h"
 #include "cangjie/CHIR/IR/Expression/Expression.h"
 
 void CompileLoad::Compile(FunctionContext* context, LoweredInstruction* instruction) {
-    const auto& load = static_cast<const CHIR::Load&>(*instruction->instruction);
+    auto& load = static_cast<CHIR::Load&>(*instruction->instruction);
     const auto* type = TypeUtils::StripRef(load.GetLocation()->GetType());
     if (type->IsStruct()) {
         const auto& layout = context->global->types.Get(type);
@@ -27,18 +28,18 @@ void CompileLoad::Compile(FunctionContext* context, LoweredInstruction* instruct
         );
         return;
     }
-    const auto access = MemoryUtils::ResolveScalarAccess(context, *load.GetLocation());
+    const auto access = MemoryUtils::ResolveAccess(context, *load.GetLocation());
     if (!access) {
         return;
     }
     JIT_ASSERT(instruction->defs.size() == 1);
     auto& placement = context->placement;
     const auto result = context->numeration->GetBodyId(instruction->defs.front());
-    MemoryUtils::Load(
-        context,
-        access->address,
-        placement.GetLocation(result),
-        access->width,
-        GPRegisterType::R11
-    );
+    const auto& to = placement.GetLocation(result);
+    const auto& [from, width] = access->memory;
+    if (access->isManaged) {
+        RuntimeCalls::EmitReadRefField(*context, load, from, to);
+        return;
+    }
+    MemoryUtils::Load(context, from, to, width, GPRegisterType::R11);
 }

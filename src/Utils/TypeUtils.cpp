@@ -19,6 +19,11 @@ const CHIR::Type* TypeUtils::StripRef(const CHIR::Type* type) noexcept {
     return current;
 }
 
+const CHIR::ClassType* TypeUtils::AsClassType(const CHIR::Type* type) noexcept {
+    const auto* base = StripRef(type);
+    return base->IsClass() ? static_cast<const CHIR::ClassType*>(base) : nullptr;
+}
+
 size_t TypeUtils::IntegerWidth(const CHIR::Type* type) noexcept {
     using T = CHIR::Type;
     switch (type->GetTypeKind()) {

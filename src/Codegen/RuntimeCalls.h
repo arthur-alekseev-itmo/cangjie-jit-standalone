@@ -12,6 +12,8 @@ class Expression;
 }
 
 struct FunctionContext;
+class Location;
+struct MemoryAddress;
 
 namespace RuntimeCalls {
 
@@ -28,6 +30,20 @@ void EmitTrackedCall(
     Cangjie::CHIR::Expression& expression,
     void* target,
     const Cangjie::CHIR::Block* handler = nullptr
+);
+
+void EmitReadRefField(
+    FunctionContext& context,
+    Cangjie::CHIR::Expression& expression,
+    const MemoryAddress& from,
+    const Location& to
+);
+
+void EmitWriteRefField(
+    FunctionContext& context,
+    Cangjie::CHIR::Expression& expression,
+    const Location& from,
+    const MemoryAddress& to
 );
 
 inline void EmitStackGrowCall(

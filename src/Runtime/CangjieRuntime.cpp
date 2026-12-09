@@ -1,6 +1,7 @@
 #include "CangjieRuntime.h"
 #include "Context/TypeRegistry/TypeRegistry.h"
 #include "JitAssert.h"
+#include "Utils/TypeUtils.h"
 #include "cangjie/CHIR/IR/Package.h"
 #include "cangjie/CHIR/IR/Type/ClassDef.h"
 #include "cangjie/Mangle/CHIRTypeManglingUtils.h"
@@ -11,11 +12,23 @@
 #include <string_view>
 #include <iostream>
 #include <dlfcn.h>
+#include <utility>
 
 namespace {
 
 namespace CHIR = Cangjie::CHIR;
 constexpr uint8_t CLASS_TYPE_KIND = 0x80;
+constexpr uint8_t HAS_REFERENCE_FIELDS = 0x1;
+
+using LocalClassIndices = std::unordered_map<const CHIR::ClassDef*, std::optional<size_t>>;
+
+struct ClassCandidate {
+    const CHIR::ClassDef& definition;
+    const TypeLayout& payload;
+    std::optional<size_t>& index;
+    std::vector<JitMetadata::FieldLayout> fields;
+    std::vector<size_t> dependents;
+};
 
 bool SupportsLocalClass(const CHIR::ClassDef& definition) {
     if (!definition.IsClass() || definition.IsAbstract()) {
@@ -37,21 +50,92 @@ bool SupportsLocalClass(const CHIR::ClassDef& definition) {
     return definition.GetImplementedInterfacesNum() == 0;
 }
 
-JitMetadata::TypeInfo BuildClassTypeInfo(const CHIR::ClassType& type, const TypeLayout& payload,
-    NativePackageLoader& packages, MapleRuntime::TypeInfo* superclass) {
+std::optional<JitMetadata::RuntimeTypeAddress> ResolveNativeType(NativePackageLoader& packages, const CHIR::Type& type) {
+    try {
+        const auto* info = type.IsClass()
+            ? packages.ResolveClass(static_cast<const CHIR::ClassType&>(type))
+            : packages.ResolveType(Cangjie::CORE_PACKAGE_NAME, type);
+        return JitMetadata::RuntimeTypeAddress{reinterpret_cast<uintptr_t>(info)};
+    } catch (const std::runtime_error&) {
+        return std::nullopt;
+    }
+}
+
+bool ResolveClassFields(
+    ClassCandidate& candidate,
+    const LocalClassIndices& localIndices,
+    std::vector<ClassCandidate>& candidates,
+    NativePackageLoader& packages
+) {
+    candidate.fields.reserve(candidate.payload.fields.size());
+    for (const auto& field : candidate.payload.fields) {
+        const auto offset = static_cast<uint32_t>(field.offset);
+        const auto* classType = TypeUtils::AsClassType(field.type);
+        const auto local = classType ? localIndices.find(classType->GetClassDef()) : localIndices.end();
+        if (local == localIndices.end()) {
+            const auto nativeType = ResolveNativeType(packages, classType ? *classType : *field.type);
+            if (!nativeType) {
+                return false;
+            }
+            candidate.fields.push_back({*nativeType, offset});
+            continue;
+        }
+        if (!local->second) {
+            return false;
+        }
+        const auto index = *local->second;
+        candidates[index].dependents.push_back(*candidate.index);
+        candidate.fields.push_back({JitMetadata::LocalTypeIndex{static_cast<uint32_t>(index)}, offset});
+    }
+    return true;
+}
+
+void RejectClass(ClassCandidate& candidate, std::vector<size_t>& rejected) {
+    if (!candidate.index) {
+        return;
+    }
+    rejected.push_back(*candidate.index);
+    candidate.index.reset();
+}
+
+JitMetadata::TypeInfo BuildClassTypeInfo(ClassCandidate& candidate, JitMetadata::RuntimeTypeAddress superclass) {
+    const auto& payload = candidate.payload;
     JitMetadata::TypeInfo record{};
-    record.name = CHIR::GetTypeQualifiedName(type, true);
+    record.name = CHIR::GetTypeQualifiedName(*candidate.definition.GetType(), true);
     record.kind = CLASS_TYPE_KIND;
+    record.flags = payload.referenceOffsets.empty() ? 0 : HAS_REFERENCE_FIELDS;
     record.size = static_cast<uint32_t>(*payload.size);
     record.alignment = static_cast<uint32_t>(*payload.alignment);
-    record.superclass = JitMetadata::RuntimeTypeAddress{reinterpret_cast<uintptr_t>(superclass)};
-    record.fields.reserve(payload.fields.size());
-    for (const auto& field : payload.fields) {
-        const auto* fieldTypeInfo = packages.ResolveType(Cangjie::CORE_PACKAGE_NAME, *field.type);
-        const auto typeAddress = JitMetadata::RuntimeTypeAddress{reinterpret_cast<uintptr_t>(fieldTypeInfo)};
-        record.fields.push_back({typeAddress, static_cast<uint32_t>(field.offset)});
-    }
+    record.superclass = superclass;
+    record.gcLayout.referenceOffsets.assign(payload.referenceOffsets.begin(), payload.referenceOffsets.end());
+    record.fields = std::move(candidate.fields);
     return record;
+}
+
+std::vector<JitMetadata::TypeInfo> BuildClassTypeInfos(
+    std::vector<ClassCandidate>& candidates,
+    JitMetadata::RuntimeTypeAddress superclass
+) {
+    size_t count = 0;
+    for (auto& candidate : candidates) {
+        if (candidate.index) {
+            candidate.index = count++;
+        }
+    }
+    std::vector<JitMetadata::TypeInfo> records;
+    records.reserve(count);
+    for (auto& candidate : candidates) {
+        if (!candidate.index) {
+            continue;
+        }
+        for (auto& field : candidate.fields) {
+            if (auto* local = std::get_if<JitMetadata::LocalTypeIndex>(&field.type)) {
+                local->index = static_cast<uint32_t>(*candidates[local->index].index);
+            }
+        }
+        records.push_back(BuildClassTypeInfo(candidate, superclass));
+    }
+    return records;
 }
 
 } // namespace
@@ -107,26 +191,46 @@ CangjieRuntime::~CangjieRuntime() {
 
 void CangjieRuntime::PublishClasses(const std::vector<CHIR::Package*>& packages, TypeRegistry& types) {
     JIT_ASSERT(localClassIndices.empty());
-    JitMetadata::ModuleMetadata module;
-    MapleRuntime::TypeInfo* objectTypeInfo = nullptr;
+    std::vector<ClassCandidate> candidates;
     for (const auto* package : packages) {
         for (const auto* definition : package->GetClasses()) {
             auto& index = localClassIndices[definition];
             if (!SupportsLocalClass(*definition)) {
                 continue;
             }
-            const auto& type = *definition->GetType();
-            const auto& payload = types.GetClassPayload(type);
-            if (!payload.size) {
+            const auto& payload = types.GetClassPayload(*definition->GetType());
+            if (!payload.size || payload.fields.size() > UINT16_MAX) {
                 continue;
             }
-            if (!objectTypeInfo) {
-                objectTypeInfo = package_loader->ResolveClass(*definition->GetSuperClassTy());
-            }
-            index = module.types.size();
-            module.types.push_back(BuildClassTypeInfo(type, payload, *package_loader, objectTypeInfo));
+            index = candidates.size();
+            candidates.push_back({*definition, payload, index, {}, {}});
         }
     }
+    if (candidates.empty()) {
+        return;
+    }
+    const auto superclass = ResolveNativeType(*package_loader, *candidates.front().definition.GetSuperClassTy());
+    if (!superclass) {
+        for (auto& candidate : candidates) {
+            candidate.index.reset();
+        }
+        return;
+    }
+
+    std::vector<size_t> rejected;
+    for (auto& candidate : candidates) {
+        if (!ResolveClassFields(candidate, localClassIndices, candidates, *package_loader)) {
+            RejectClass(candidate, rejected);
+        }
+    }
+    for (size_t i = 0; i < rejected.size(); ++i) {
+        for (const auto dependent : candidates[rejected[i]].dependents) {
+            RejectClass(candidates[dependent], rejected);
+        }
+    }
+
+    JitMetadata::ModuleMetadata module;
+    module.types = BuildClassTypeInfos(candidates, *superclass);
 
     if (module.types.empty()) {
         return;

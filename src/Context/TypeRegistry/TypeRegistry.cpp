@@ -5,10 +5,27 @@
 #include <utility>
 
 #include "JitAssert.h"
+#include "cangjie/CHIR/IR/Type/ClassDef.h"
 #include "cangjie/CHIR/IR/Type/CustomTypeDef.h"
 #include "cangjie/CHIR/IR/Type/Type.h"
 #include "Utils/TypeUtils.h"
 #include "Utils/AddressUtils.h"
+
+namespace {
+
+bool SupportsClassField(const CHIR::Type* member) {
+    if (member->IsPrimitive()) {
+        return true;
+    }
+    const auto* type = TypeUtils::AsClassType(member);
+    if (!type || member->IsLocalRegion() || type->IsLocalRegion() || type->IsAutoEnv()) {
+        return false;
+    }
+    const auto* definition = type->GetClassDef();
+    return definition->IsClass() && !definition->IsGenericDef() && !definition->GetGenericDecl();
+}
+
+} // namespace
 
 TypeLayout TypeRegistry::CalculateClassLikeLayout(const CHIR::CustomType& type, const std::vector<CHIR::Type*>& members) {
     TypeLayout result;
@@ -76,9 +93,8 @@ const TypeLayout& TypeRegistry::GetClassPayload(const CHIR::ClassType& type) {
     }
 
     const auto members = const_cast<CHIR::ClassType&>(type).GetInstantiatedMemberTys(builder);
-    const bool hasOnlyPrimitiveFields = std::all_of(members.begin(), members.end(),
-        [](const CHIR::Type* member) { return member->IsPrimitive(); });
-    auto layout = hasOnlyPrimitiveFields
+    const bool hasSupportedFields = std::all_of(members.begin(), members.end(), SupportsClassField);
+    auto layout = hasSupportedFields
         ? CalculateClassLikeLayout(type, members)
         : TypeLayout{.size = std::nullopt, .alignment = std::nullopt};
     return classPayloads.emplace(&type, std::move(layout)).first->second;

@@ -4,6 +4,7 @@
 #include "JitAssert.h"
 #include "Machine/Lowering/LoweredInstruction.h"
 #include "Utils/TypeUtils.h"
+#include "cangjie/CHIR/IR/Type/ClassDef.h"
 #include "cangjie/CHIR/IR/Expression/Expression.h"
 
 #include <limits>
@@ -142,13 +143,13 @@ void CopyBytes(
     }
 }
 
-std::optional<SizedMemoryAddress> MakeScalarAccess(const MemoryAddress& address, size_t size) {
+std::optional<MemoryAccess> MakeScalarAccess(const MemoryAddress& address, size_t size, bool isManaged = false) {
     switch (size) {
         case 0: return std::nullopt;
-        case 1: return SizedMemoryAddress{address, OperandWidth::BYTE};
-        case 2: return SizedMemoryAddress{address, OperandWidth::WORD};
-        case 4: return SizedMemoryAddress{address, OperandWidth::DWORD};
-        case 8: return SizedMemoryAddress{address, OperandWidth::QWORD};
+        case 1: return MemoryAccess{{address, OperandWidth::BYTE}, isManaged};
+        case 2: return MemoryAccess{{address, OperandWidth::WORD}, isManaged};
+        case 4: return MemoryAccess{{address, OperandWidth::DWORD}, isManaged};
+        case 8: return MemoryAccess{{address, OperandWidth::QWORD}, isManaged};
         default: JIT_FAIL("memory operation requires a scalar-width value");
     }
 }
@@ -215,9 +216,9 @@ void MemoryUtils::Store(
     MoveOperands(assembler, ToOperand(from, width, bytes), x86::ptr(base, to.displacement, bytes), width, workbench);
 }
 
-std::optional<SizedMemoryAddress> MemoryUtils::ResolveScalarAccess(FunctionContext* context, const CHIR::Value& address) {
+std::optional<MemoryAccess> MemoryUtils::ResolveAccess(FunctionContext* context, const CHIR::Value& address) {
     if (const auto* field = GetRematerializedFieldAddress(address)) {
-        return ResolveScalarFieldAccess(context, *field->GetBase(), field->GetPath());
+        return ResolveFieldAccess(context, *field->GetBase(), field->GetPath());
     }
     JIT_ASSERT(address.GetType()->IsRef());
     const auto* type = ::TypeUtils::StripRef(address.GetType());
@@ -235,23 +236,32 @@ std::optional<SizedMemoryAddress> MemoryUtils::ResolveScalarAccess(FunctionConte
     return MakeScalarAccess({context->placement.GetLocation(&address)}, *layout.size);
 }
 
-std::optional<SizedMemoryAddress> MemoryUtils::ResolveScalarFieldAccess(
-    FunctionContext* context, const CHIR::Value& base, const std::vector<uint64_t>& path
+std::optional<MemoryAccess> MemoryUtils::ResolveFieldAccess(
+    FunctionContext* context,
+    const CHIR::Value& base,
+    const std::vector<uint64_t>& path
 ) {
-    const auto* type = ::TypeUtils::StripRef(base.GetType());
-    if (!type->IsClass() || path.size() != 1) {
+    const auto* type = ::TypeUtils::AsClassType(base.GetType());
+    if (!type || !type->GetClassDef()->IsClass() || path.size() != 1) {
         JIT_FAIL("field access requires a direct class field");
     }
 
     auto& types = context->global->types;
-    const auto& payload = types.GetClassPayload(static_cast<const CHIR::ClassType&>(*type));
+    const auto& payload = types.GetClassPayload(*type);
     if (!payload.size) {
-        JIT_FAIL("field access requires a class with primitive fields");
+        JIT_FAIL("field access requires a supported class layout");
     }
     JIT_ASSERT(path.front() < payload.fields.size());
     const auto& field = payload.fields[path.front()];
+    const auto& layout = types.Get(field.type);
+    const bool isManaged = !layout.referenceOffsets.empty();
+    if (isManaged && (type->IsGenericRelated() || type->IsLocalRegion() || type->IsAutoEnv())) {
+        JIT_FAIL("managed field access requires an ordinary heap object");
+    }
+    constexpr auto maxOffset = static_cast<size_t>(std::numeric_limits<int32_t>::max());
+    JIT_CHECKED(field.offset <= maxOffset - TypeRegistry::OBJECT_HEADER_SIZE);
     const auto offset = static_cast<int32_t>(TypeRegistry::OBJECT_HEADER_SIZE + field.offset);
-    return MakeScalarAccess({context->placement.GetLocation(&base), offset}, *types.Get(field.type).size);
+    return MakeScalarAccess({context->placement.GetLocation(&base), offset}, *layout.size, isManaged);
 }
 
 int32_t MemoryUtils::FrameDisplacement(const Location& location, size_t size, size_t offset) {

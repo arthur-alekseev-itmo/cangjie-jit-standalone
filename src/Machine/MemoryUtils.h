@@ -5,6 +5,11 @@
 #include <optional>
 #include <vector>
 
+struct MemoryAccess {
+    SizedMemoryAddress memory;
+    bool isManaged;
+};
+
 class MemoryUtils final {
 public:
     static void Move(
@@ -40,9 +45,9 @@ public:
         GPRegisterType workbench
     );
 
-    static std::optional<SizedMemoryAddress> ResolveScalarAccess(FunctionContext* context, const CHIR::Value& address);
+    static std::optional<MemoryAccess> ResolveAccess(FunctionContext* context, const CHIR::Value& address);
 
-    static std::optional<SizedMemoryAddress> ResolveScalarFieldAccess(
+    static std::optional<MemoryAccess> ResolveFieldAccess(
         FunctionContext* context,
         const CHIR::Value& base,
         const std::vector<uint64_t>& path

@@ -1,5 +1,6 @@
 #include "CompileStore.h"
 
+#include "Codegen/RuntimeCalls.h"
 #include "JitAssert.h"
 #include "Machine/MemoryUtils.h"
 #include "Utils/TypeUtils.h"
@@ -7,29 +8,37 @@
 
 namespace {
 
-void EmitScalarStore(FunctionContext* context, const CHIR::Value* value,
-    const std::optional<SizedMemoryAddress>& access) {
+void EmitStore(
+    FunctionContext* context,
+    CHIR::Expression& expression,
+    const CHIR::Value* value,
+    const std::optional<MemoryAccess>& access
+) {
     if (!access) {
         return;
     }
-    const auto width = access->width;
+    const auto& [to, width] = access->memory;
     const auto& source = context->global->types.Get(value->GetType());
     JIT_ASSERT(source.size && *source.size == (size_t{1} << static_cast<unsigned>(width)));
-    MemoryUtils::Store(context, context->placement.GetLocation(value), access->address, width,
-        GPRegisterType::R11, GPRegisterType::R10);
+    const auto& from = context->placement.GetLocation(value);
+    if (access->isManaged) {
+        RuntimeCalls::EmitWriteRefField(*context, expression, from, to);
+        return;
+    }
+    MemoryUtils::Store(context, from, to, width, GPRegisterType::R11, GPRegisterType::R10);
 }
 
 } // namespace
 
 void CompileStore::Compile(FunctionContext* context, LoweredInstruction* instruction) {
     if (instruction->instruction->GetExprKind() == CHIR::ExprKind::STORE_ELEMENT_REF) {
-        const auto& store = static_cast<const CHIR::StoreElementRef&>(*instruction->instruction);
-        const auto access = MemoryUtils::ResolveScalarFieldAccess(context, *store.GetBase(), store.GetPath());
-        EmitScalarStore(context, store.GetValue(), access);
+        auto& store = static_cast<CHIR::StoreElementRef&>(*instruction->instruction);
+        const auto access = MemoryUtils::ResolveFieldAccess(context, *store.GetBase(), store.GetPath());
+        EmitStore(context, store, store.GetValue(), access);
         return;
     }
 
-    const auto& store = static_cast<const CHIR::Store&>(*instruction->instruction);
+    auto& store = static_cast<CHIR::Store&>(*instruction->instruction);
     const auto* type = TypeUtils::StripRef(store.GetLocation()->GetType());
     if (type->IsStruct()) {
         auto* address = store.GetLocation();
@@ -45,5 +54,5 @@ void CompileStore::Compile(FunctionContext* context, LoweredInstruction* instruc
         );
         return;
     }
-    EmitScalarStore(context, store.GetValue(), MemoryUtils::ResolveScalarAccess(context, *store.GetLocation()));
+    EmitStore(context, store, store.GetValue(), MemoryUtils::ResolveAccess(context, *store.GetLocation()));
 }

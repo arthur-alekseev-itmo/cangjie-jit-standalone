@@ -72,6 +72,17 @@ std::vector<Location> CallClobbers() {
     return clobbers;
 }
 
+bool IsManagedFieldAddress(const CHIR::Value& address) {
+    return GetRematerializedFieldAddress(address) && TypeUtils::AsClassType(TypeUtils::StripRef(address.GetType()));
+}
+
+std::vector<Location> MemoryClobbers(bool managedField) {
+    if (managedField) {
+        return CallClobbers();
+    }
+    return {GpClobber(GPRegisterType::R11), GpClobber(GPRegisterType::R10)};
+}
+
 std::vector<Location> GetInstructionClobbers(const CHIR::Expression& instruction) {
     switch (instruction.GetExprKind()) {
 #define INSTRUCTION_DEPS(kind, ...) case CHIR::ExprKind::kind: return __VA_ARGS__;
@@ -235,9 +246,10 @@ void BodyLowering::AddUse(LoweredInstruction& instruction, const CHIR::Value* va
         return;
     }
     if (const auto* field = GetRematerializedFieldAddress(*value)) {
-        const bool scalar = TypeUtils::StripRef(value->GetType())->IsPrimitive();
+        const auto* type = TypeUtils::StripRef(value->GetType());
+        const bool scalar = type->IsPrimitive() || TypeUtils::AsClassType(type);
         if (!scalar || !UsesAsMemoryAddress(*instruction.instruction, value)) {
-            JIT_FAIL("field reference requires a scalar load or store");
+            JIT_FAIL("field reference requires a primitive or class load or store");
         }
         value = field->GetBase();
     }
