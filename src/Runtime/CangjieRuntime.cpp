@@ -1,11 +1,51 @@
 #include "CangjieRuntime.h"
-#include "Runtime/CangjieRuntimeBindings.h"
-#include <JitAssert.h>
+#include "JitAssert.h"
+#include "cangjie/CHIR/IR/Package.h"
+#include "cangjie/CHIR/IR/Type/ClassDef.h"
+#include "cangjie/Mangle/CHIRTypeManglingUtils.h"
+#include "cangjie/Utils/ConstantsUtils.h"
 
 #include <cstdlib>
+#include <stdexcept>
 #include <string_view>
 #include <iostream>
 #include <dlfcn.h>
+
+namespace {
+
+namespace CHIR = Cangjie::CHIR;
+constexpr uint8_t CLASS_TYPE_KIND = 0x80;
+
+bool SupportsLocalClass(const CHIR::ClassDef& definition) {
+    if (!definition.IsClass() || definition.IsAbstract()) {
+        return false;
+    }
+
+    const auto* type = definition.GetType();
+    if (type->IsGenericRelated() || type->IsLocalRegion() || type->IsAutoEnv() || definition.GetFinalizer()) {
+        return false;
+    }
+
+    const auto* superclass = definition.GetSuperClassDef();
+    const bool isCoreSuperclass = superclass && superclass->GetPackageName() == Cangjie::CORE_PACKAGE_NAME;
+    const bool hasObjectSuperclass = isCoreSuperclass && superclass->GetSrcCodeIdentifier() == Cangjie::OBJECT_NAME;
+    if (!hasObjectSuperclass) {
+        return false;
+    }
+
+    return definition.GetImplementedInterfacesNum() == 0 && definition.GetAllInstanceVarNum() == 0;
+}
+
+JitMetadata::TypeInfo BuildFieldlessClassTypeInfo(const CHIR::ClassType& type, MapleRuntime::TypeInfo* superclass) {
+    JitMetadata::TypeInfo record{};
+    record.name = CHIR::GetTypeQualifiedName(type, true);
+    record.kind = CLASS_TYPE_KIND;
+    record.alignment = 1;
+    record.superclass = JitMetadata::RuntimeTypeAddress{reinterpret_cast<uintptr_t>(superclass)};
+    return record;
+}
+
+} // namespace
 
 CangjieRuntime::CangjieRuntime(
     const std::string& location,
@@ -52,8 +92,46 @@ void CangjieRuntime::InitRuntime(bool loggingEnabled) {
 
 CangjieRuntime::~CangjieRuntime() {
     bindings->GetFiniRuntime()();
-    // Keep package metadata mapped until the runtime collector has stopped.
+    // Keep imported and JIT metadata alive until the runtime collector has stopped.
     package_loader.reset();
+}
+
+void CangjieRuntime::PublishClasses(const std::vector<CHIR::Package*>& packages) {
+    JIT_ASSERT(localClassIndices.empty());
+    JitMetadata::ModuleMetadata module;
+    MapleRuntime::TypeInfo* objectTypeInfo = nullptr;
+    for (const auto* package : packages) {
+        for (const auto* definition : package->GetClasses()) {
+            auto& index = localClassIndices[definition];
+            if (!SupportsLocalClass(*definition)) {
+                continue;
+            }
+            if (!objectTypeInfo) {
+                objectTypeInfo = package_loader->ResolveClass(*definition->GetSuperClassTy());
+            }
+            index = module.types.size();
+            module.types.push_back(BuildFieldlessClassTypeInfo(*definition->GetType(), objectTypeInfo));
+        }
+    }
+
+    if (module.types.empty()) {
+        return;
+    }
+    localClassMetadata = module.Serialize(IsStackGrowthEnabled());
+    for (const auto address : localClassMetadata.types) {
+        bindings->GetTypeUUID()(reinterpret_cast<MapleRuntime::TypeInfo*>(address));
+    }
+}
+
+MapleRuntime::TypeInfo* CangjieRuntime::ResolveClass(const CHIR::ClassType& type) {
+    const auto local = localClassIndices.find(type.GetClassDef());
+    if (local == localClassIndices.end()) {
+        return package_loader->ResolveClass(type);
+    }
+    if (!local->second) {
+        throw std::invalid_argument("unsupported JIT class metadata: " + CHIR::GetTypeQualifiedName(type, true));
+    }
+    return reinterpret_cast<MapleRuntime::TypeInfo*>(localClassMetadata.types[*local->second]);
 }
 
 CangjieRuntimeBindings* CangjieRuntime::GetBindings() {

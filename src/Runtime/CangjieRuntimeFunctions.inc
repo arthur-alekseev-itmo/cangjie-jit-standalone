@@ -91,6 +91,9 @@ JIT_RUNTIME_FUNCTION(EndLocalRegion, void*, "CJ_MCC_EndLocalRegion", true)
 // Retrieves the instance size from type information.
 JIT_RUNTIME_FUNCTION(TypeInstanceSize, void*, "_ZNK12MapleRuntime8TypeInfo15GetInstanceSizeEv", true)
 
+// Assigns a runtime type identity if the TypeInfo has not been registered yet.
+JIT_RUNTIME_FUNCTION(TypeUUID, TypeUUIDFunction, "_ZN12MapleRuntime8TypeInfo7GetUUIDEv", true)
+
 // Reads a managed object field through the runtime read barrier.
 JIT_RUNTIME_FUNCTION(ReadRefField, void*, "CJ_MCC_ReadRefField", true)
 

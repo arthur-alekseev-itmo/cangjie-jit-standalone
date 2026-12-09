@@ -157,12 +157,12 @@ void CompileApply::Compile(FunctionContext* context, LoweredInstruction* apply) 
         if (!dead_outer) {
             JIT_CHECKED(type && !type->IsGenericRelated());
             type = TypeUtils::StripRef(type);
-            auto& packages = context->global->runtime.GetPackageLoader();
+            auto& runtime = context->global->runtime;
             if (type->IsClass()) {
-                info = packages.ResolveClass(static_cast<const CHIR::ClassType&>(*type));
+                info = runtime.ResolveClass(static_cast<const CHIR::ClassType&>(*type));
             } else {
                 JIT_CHECKED(callee->IsImportedFunc());
-                info = packages.ResolveType(callee->GetPackageName(), *type);
+                info = runtime.GetPackageLoader().ResolveType(callee->GetPackageName(), *type);
             }
         }
         MemoryUtils::MoveImmediate(context, reinterpret_cast<uintptr_t>(info),

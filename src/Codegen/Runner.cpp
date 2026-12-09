@@ -18,6 +18,7 @@ Runner::Runner(const JitConfig& config)
 
 int Runner::Run(std::vector<CHIR::Package*> packages) {
     const auto entry = LocateEntrypoint(packages);
+    context.runtime.PublishClasses(packages);
     const auto entryAddress = context.functions.Materialize(context, entry);
     return ExecuteMain(entryAddress);
 }

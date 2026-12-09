@@ -27,7 +27,7 @@ void CompileClassAllocation(FunctionContext* context, CHIR::AllocateBase& alloca
     JIT_ASSERT(!type.IsGenericRelated() && !type.IsLocalRegion() && !type.IsAutoEnv() &&
         !type.GetClassDef()->GetFinalizer());
     auto& runtime = context->global->runtime;
-    const auto* typeInfo = runtime.GetPackageLoader().ResolveClass(type);
+    const auto* typeInfo = runtime.ResolveClass(type);
     const auto& bindings = *runtime.GetBindings();
     const auto size = GetObjectAllocationSize(bindings, typeInfo);
     const auto callOffset = RuntimeCalls::EmitNewObjectCall(context->codegen.assembler, bindings, typeInfo, size);

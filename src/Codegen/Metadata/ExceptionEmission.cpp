@@ -44,11 +44,11 @@ std::vector<JitMetadata::CatchAction> BuildCatchActions(
         return {{catchAllSelector}};
     }
 
-    auto& loader = context.global->runtime.GetPackageLoader();
+    auto& runtime = context.global->runtime;
     std::vector<JitMetadata::CatchAction> catches;
     catches.reserve(types.size());
     for (const auto* type : types) {
-        const auto typeAddress = type ? reinterpret_cast<uintptr_t>(loader.ResolveClass(*type)) : 0;
+        const auto typeAddress = type ? reinterpret_cast<uintptr_t>(runtime.ResolveClass(*type)) : 0;
         catches.push_back({GetOrAddCatchSelector(table, selectors, typeAddress)});
     }
     return catches;

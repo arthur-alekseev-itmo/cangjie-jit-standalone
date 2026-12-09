@@ -26,7 +26,7 @@ void CompileInstanceOf::Compile(FunctionContext& context, const LoweredInstructi
     const auto* type = TypeUtils::StripRef(expression.GetType());
     JIT_ASSERT(type->IsClass());
     auto& runtime = context.global->runtime;
-    const auto* targetTypeInfo = runtime.GetPackageLoader().ResolveClass(static_cast<const CHIR::ClassType&>(*type));
+    const auto* targetTypeInfo = runtime.ResolveClass(static_cast<const CHIR::ClassType&>(*type));
     auto& assembler = context.codegen.assembler;
     const auto done = assembler.newLabel();
     const auto& object = context.placement.GetLocation(expression.GetObject());
