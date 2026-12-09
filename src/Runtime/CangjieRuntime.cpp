@@ -1,4 +1,5 @@
 #include "CangjieRuntime.h"
+#include "Context/TypeRegistry/TypeRegistry.h"
 #include "JitAssert.h"
 #include "cangjie/CHIR/IR/Package.h"
 #include "cangjie/CHIR/IR/Type/ClassDef.h"
@@ -33,15 +34,23 @@ bool SupportsLocalClass(const CHIR::ClassDef& definition) {
         return false;
     }
 
-    return definition.GetImplementedInterfacesNum() == 0 && definition.GetAllInstanceVarNum() == 0;
+    return definition.GetImplementedInterfacesNum() == 0;
 }
 
-JitMetadata::TypeInfo BuildFieldlessClassTypeInfo(const CHIR::ClassType& type, MapleRuntime::TypeInfo* superclass) {
+JitMetadata::TypeInfo BuildClassTypeInfo(const CHIR::ClassType& type, const TypeLayout& payload,
+    NativePackageLoader& packages, MapleRuntime::TypeInfo* superclass) {
     JitMetadata::TypeInfo record{};
     record.name = CHIR::GetTypeQualifiedName(type, true);
     record.kind = CLASS_TYPE_KIND;
-    record.alignment = 1;
+    record.size = static_cast<uint32_t>(*payload.size);
+    record.alignment = static_cast<uint32_t>(*payload.alignment);
     record.superclass = JitMetadata::RuntimeTypeAddress{reinterpret_cast<uintptr_t>(superclass)};
+    record.fields.reserve(payload.fields.size());
+    for (const auto& field : payload.fields) {
+        const auto* fieldTypeInfo = packages.ResolveType(Cangjie::CORE_PACKAGE_NAME, *field.type);
+        const auto typeAddress = JitMetadata::RuntimeTypeAddress{reinterpret_cast<uintptr_t>(fieldTypeInfo)};
+        record.fields.push_back({typeAddress, static_cast<uint32_t>(field.offset)});
+    }
     return record;
 }
 
@@ -96,7 +105,7 @@ CangjieRuntime::~CangjieRuntime() {
     package_loader.reset();
 }
 
-void CangjieRuntime::PublishClasses(const std::vector<CHIR::Package*>& packages) {
+void CangjieRuntime::PublishClasses(const std::vector<CHIR::Package*>& packages, TypeRegistry& types) {
     JIT_ASSERT(localClassIndices.empty());
     JitMetadata::ModuleMetadata module;
     MapleRuntime::TypeInfo* objectTypeInfo = nullptr;
@@ -106,11 +115,16 @@ void CangjieRuntime::PublishClasses(const std::vector<CHIR::Package*>& packages)
             if (!SupportsLocalClass(*definition)) {
                 continue;
             }
+            const auto& type = *definition->GetType();
+            const auto& payload = types.GetClassPayload(type);
+            if (!payload.size) {
+                continue;
+            }
             if (!objectTypeInfo) {
                 objectTypeInfo = package_loader->ResolveClass(*definition->GetSuperClassTy());
             }
             index = module.types.size();
-            module.types.push_back(BuildFieldlessClassTypeInfo(*definition->GetType(), objectTypeInfo));
+            module.types.push_back(BuildClassTypeInfo(type, payload, *package_loader, objectTypeInfo));
         }
     }
 

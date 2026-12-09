@@ -132,6 +132,9 @@ void BodyLowering::CollectBlocks(const CHIR::BlockGroup& body, const CHIR::Value
         const auto expressions = block->GetExpressions();
         for (size_t j = 0; j < expressions.size(); ++j) {
             auto* expression = expressions[j];
+            if (expression->GetExprKind() == CHIR::ExprKind::GET_ELEMENT_REF) {
+                continue;
+            }
             LoweredInstruction instruction{{}, {}, expression, GetInstructionClobbers(*expression)};
             if (expression->GetExprKind() == CHIR::ExprKind::ALLOCATE) {
                 const auto* type = static_cast<CHIR::Allocate*>(expression)->GetType();
@@ -214,7 +217,30 @@ void BodyLowering::ConnectSuccessors() {
     }
 }
 
+bool UsesAsMemoryAddress(const CHIR::Expression& expression, const CHIR::Value* value) {
+    switch (expression.GetExprKind()) {
+        case CHIR::ExprKind::LOAD:
+            return static_cast<const CHIR::Load&>(expression).GetLocation() == value;
+        case CHIR::ExprKind::STORE:
+            return static_cast<const CHIR::Store&>(expression).GetLocation() == value;
+        default:
+            return false;
+    }
+}
+
+// For rematerialized field addresses, keep the owning object live until the memory
+// access instead of keeping a derived heap pointer live across safepoints.
 void BodyLowering::AddUse(LoweredInstruction& instruction, const CHIR::Value* value) {
+    if (!value) {
+        return;
+    }
+    if (const auto* field = GetRematerializedFieldAddress(*value)) {
+        const bool scalar = TypeUtils::StripRef(value->GetType())->IsPrimitive();
+        if (!scalar || !UsesAsMemoryAddress(*instruction.instruction, value)) {
+            JIT_FAIL("field reference requires a scalar load or store");
+        }
+        value = field->GetBase();
+    }
     if (auto it = value_ids.find(value); it != value_ids.end()) {
         instruction.uses.push_back(it->second);
     }
@@ -286,4 +312,14 @@ bool IsFullCallClobberSet(const std::vector<Location>& clobbers) {
 
 LoweredFunctionBody LowerBody(const CHIR::Function* function, bool indirect_return) {
     return BodyLowering().Run(*function, indirect_return);
+}
+
+const Cangjie::CHIR::GetElementRef* GetRematerializedFieldAddress(const Cangjie::CHIR::Value& value) {
+    namespace CHIR = Cangjie::CHIR;
+    if (!value.IsLocalVar()) {
+        return nullptr;
+    }
+    const auto* expression = static_cast<const CHIR::LocalVar&>(value).GetExpr();
+    return expression->GetExprKind() == CHIR::ExprKind::GET_ELEMENT_REF
+        ? static_cast<const CHIR::GetElementRef*>(expression) : nullptr;
 }

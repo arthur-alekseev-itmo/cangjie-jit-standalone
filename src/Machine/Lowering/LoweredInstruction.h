@@ -9,6 +9,7 @@ namespace Cangjie::CHIR {
 class Block;
 class Expression;
 class Function;
+class GetElementRef;
 class Type;
 class Value;
 }
@@ -42,3 +43,4 @@ struct LoweredFunctionBody {
 
 LoweredFunctionBody LowerBody(const Cangjie::CHIR::Function* function, bool indirect_return = false);
 bool IsFullCallClobberSet(const std::vector<Location>& clobbers);
+const Cangjie::CHIR::GetElementRef* GetRematerializedFieldAddress(const Cangjie::CHIR::Value& value);

@@ -15,7 +15,7 @@ Location& ValuePlacement::GetLocation(LowValID valueId) noexcept {
     return locations[valueId];
 }
 
-Location& ValuePlacement::GetLocation(CHIR::Value* value) noexcept {
+Location& ValuePlacement::GetLocation(const CHIR::Value* value) noexcept {
     return GetLocation(numeration.GetId(value));
 }
 

@@ -2,6 +2,7 @@
 
 #include "Context/FunctionContext.h"
 #include "JitAssert.h"
+#include "Machine/Lowering/LoweredInstruction.h"
 #include "Utils/TypeUtils.h"
 #include "cangjie/CHIR/IR/Expression/Expression.h"
 
@@ -140,6 +141,17 @@ void CopyBytes(
         }
     }
 }
+
+std::optional<SizedMemoryAddress> MakeScalarAccess(const MemoryAddress& address, size_t size) {
+    switch (size) {
+        case 0: return std::nullopt;
+        case 1: return SizedMemoryAddress{address, OperandWidth::BYTE};
+        case 2: return SizedMemoryAddress{address, OperandWidth::WORD};
+        case 4: return SizedMemoryAddress{address, OperandWidth::DWORD};
+        case 8: return SizedMemoryAddress{address, OperandWidth::QWORD};
+        default: JIT_FAIL("memory operation requires a scalar-width value");
+    }
+}
 } // namespace
 
 void MemoryUtils::Move(FunctionContext* context, const Location& from, const Location& to,
@@ -169,30 +181,48 @@ void MemoryUtils::MoveImmediate(FunctionContext* context, uint64_t bits, const L
     JIT_CHECKED(!assembler.emit(x86::Inst::kIdMov, destination, asmjit::Imm(value)));
 }
 
-void MemoryUtils::Load(FunctionContext* context, const Location& address, const Location& to,
-    OperandWidth width, GPRegisterType address_register) {
+void MemoryUtils::Load(
+    FunctionContext* context,
+    const MemoryAddress& from,
+    const Location& to,
+    OperandWidth width,
+    GPRegisterType address_register
+) {
     auto& assembler = context->codegen.assembler;
     const auto bytes = OperandBytes(width);
-    const auto base = MaterializeAddress(assembler, address, address_register);
-    MoveOperands(assembler, x86::ptr(base, 0, bytes), ToOperand(to, width, bytes), width, address_register);
+    const auto base = MaterializeAddress(assembler, from.base, address_register);
+    MoveOperands(
+        assembler,
+        x86::ptr(base, from.displacement, bytes),
+        ToOperand(to, width, bytes),
+        width,
+        address_register
+    );
 }
 
-void MemoryUtils::Store(FunctionContext* context, const Location& from, const Location& address,
-    OperandWidth width, GPRegisterType address_register, GPRegisterType workbench) {
+void MemoryUtils::Store(
+    FunctionContext* context,
+    const Location& from,
+    const MemoryAddress& to,
+    OperandWidth width,
+    GPRegisterType address_register,
+    GPRegisterType workbench
+) {
     JIT_ASSERT(address_register != workbench);
     auto& assembler = context->codegen.assembler;
     const auto bytes = OperandBytes(width);
-    const auto base = MaterializeAddress(assembler, address, address_register);
-    MoveOperands(assembler, ToOperand(from, width, bytes), x86::ptr(base, 0, bytes), width, workbench);
+    const auto base = MaterializeAddress(assembler, to.base, address_register);
+    MoveOperands(assembler, ToOperand(from, width, bytes), x86::ptr(base, to.displacement, bytes), width, workbench);
 }
 
-std::optional<OperandWidth> MemoryUtils::GetScalarMemoryWidth(FunctionContext* context, const CHIR::Value& address) {
+std::optional<SizedMemoryAddress> MemoryUtils::ResolveScalarAccess(FunctionContext* context, const CHIR::Value& address) {
+    if (const auto* field = GetRematerializedFieldAddress(address)) {
+        return ResolveScalarFieldAccess(context, *field->GetBase(), field->GetPath());
+    }
     JIT_ASSERT(address.GetType()->IsRef());
     const auto* type = ::TypeUtils::StripRef(address.GetType());
     const auto& layout = context->global->types.Get(type);
     if (!layout.referenceOffsets.empty()) {
-        // Raw reference copies are only valid for storage owned by this frame.
-        // Heap and unknown destinations need the runtime barrier and base pointer.
         const auto* local = address.IsLocalVar() ? static_cast<const CHIR::LocalVar*>(&address) : nullptr;
         if (!local || local->GetExpr()->GetExprKind() != CHIR::ExprKind::ALLOCATE ||
             type->IsClass() || (context->signature.indirectReturn && local == context->function->GetReturnValue())) {
@@ -202,14 +232,26 @@ std::optional<OperandWidth> MemoryUtils::GetScalarMemoryWidth(FunctionContext* c
         JIT_FAIL("copying a stack address through memory requires stack pointer tracking");
     }
     JIT_ASSERT(layout.size.has_value());
-    switch (*layout.size) {
-        case 0: return std::nullopt;
-        case 1: return OperandWidth::BYTE;
-        case 2: return OperandWidth::WORD;
-        case 4: return OperandWidth::DWORD;
-        case 8: return OperandWidth::QWORD;
-        default: JIT_FAIL("memory operation requires a scalar-width value");
+    return MakeScalarAccess({context->placement.GetLocation(&address)}, *layout.size);
+}
+
+std::optional<SizedMemoryAddress> MemoryUtils::ResolveScalarFieldAccess(
+    FunctionContext* context, const CHIR::Value& base, const std::vector<uint64_t>& path
+) {
+    const auto* type = ::TypeUtils::StripRef(base.GetType());
+    if (!type->IsClass() || path.size() != 1) {
+        JIT_FAIL("field access requires a direct class field");
     }
+
+    auto& types = context->global->types;
+    const auto& payload = types.GetClassPayload(static_cast<const CHIR::ClassType&>(*type));
+    if (!payload.size) {
+        JIT_FAIL("field access requires a class with primitive fields");
+    }
+    JIT_ASSERT(path.front() < payload.fields.size());
+    const auto& field = payload.fields[path.front()];
+    const auto offset = static_cast<int32_t>(TypeRegistry::OBJECT_HEADER_SIZE + field.offset);
+    return MakeScalarAccess({context->placement.GetLocation(&base), offset}, *types.Get(field.type).size);
 }
 
 int32_t MemoryUtils::FrameDisplacement(const Location& location, size_t size, size_t offset) {

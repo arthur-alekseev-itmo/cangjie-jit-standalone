@@ -10,13 +10,9 @@
 #include "Utils/TypeUtils.h"
 #include "Utils/AddressUtils.h"
 
-constexpr size_t OBJECT_HEADER_SIZE = sizeof(uint64_t);
-
-TypeLayout TypeRegistry::CalculateClassLikeLayout(CHIR::Type* type) {
-    auto structTy = static_cast<CHIR::CustomType*>(type);
+TypeLayout TypeRegistry::CalculateClassLikeLayout(const CHIR::CustomType& type, const std::vector<CHIR::Type*>& members) {
     TypeLayout result;
-    const auto members = structTy->GetInstantiatedMemberTys(builder);
-    const auto declarations = structTy->GetCustomTypeDef()->GetAllInstanceVars();
+    const auto declarations = type.GetCustomTypeDef()->GetAllInstanceVars();
     JIT_ASSERT(members.size() == declarations.size());
     for (size_t i = 0; i < members.size(); ++i) {
         const auto& member = Get(members[i]);
@@ -74,6 +70,20 @@ const TypeLayout& TypeRegistry::Get(const CHIR::Type* type)
     return layouts.emplace(type, std::move(result)).first->second;
 }
 
+const TypeLayout& TypeRegistry::GetClassPayload(const CHIR::ClassType& type) {
+    if (const auto found = classPayloads.find(&type); found != classPayloads.end()) {
+        return found->second;
+    }
+
+    const auto members = const_cast<CHIR::ClassType&>(type).GetInstantiatedMemberTys(builder);
+    const bool hasOnlyPrimitiveFields = std::all_of(members.begin(), members.end(),
+        [](const CHIR::Type* member) { return member->IsPrimitive(); });
+    auto layout = hasOnlyPrimitiveFields
+        ? CalculateClassLikeLayout(type, members)
+        : TypeLayout{.size = std::nullopt, .alignment = std::nullopt};
+    return classPayloads.emplace(&type, std::move(layout)).first->second;
+}
+
 TypeLayout TypeRegistry::GetImpl(const CHIR::Type* type) {
     if (type->IsGeneric()) {
         return TypeLayout {.size = std::nullopt, .alignment = std::nullopt};
@@ -88,7 +98,8 @@ TypeLayout TypeRegistry::GetImpl(const CHIR::Type* type) {
     }
 
     if (type->IsStruct()) {
-        return CalculateClassLikeLayout(const_cast<CHIR::Type*>(type));
+        auto& structType = const_cast<CHIR::StructType&>(static_cast<const CHIR::StructType&>(*type));
+        return CalculateClassLikeLayout(structType, structType.GetInstantiatedMemberTys(builder));
     }
     
     if (type->IsRef() || type->IsClass() || type->IsRawArray() || type->IsBox()) {
@@ -111,13 +122,8 @@ TypeLayout TypeRegistry::GetImpl(const CHIR::Type* type) {
     };
 }
 
-const TypeLayout& TypeRegistry::GetFieldLayout(const CHIR::Type* type, TypeLayout& classPayload)
-{
-    if (type->IsClass()) {
-        classPayload = CalculateClassLikeLayout(const_cast<CHIR::Type*>(type));
-        return classPayload;
-    }
-    return Get(type);
+const TypeLayout& TypeRegistry::GetFieldLayout(const CHIR::Type* type) {
+    return type->IsClass() ? GetClassPayload(static_cast<const CHIR::ClassType&>(*type)) : Get(type);
 }
 
 FieldLayout TypeRegistry::ResolveField(const CHIR::Type* type, const std::vector<uint64_t>& path)
@@ -126,8 +132,7 @@ FieldLayout TypeRegistry::ResolveField(const CHIR::Type* type, const std::vector
     size_t offset = current->IsClass() ? OBJECT_HEADER_SIZE : 0;
     std::string name;
     for (auto index : path) {
-        TypeLayout classPayload;
-        const auto& layout = GetFieldLayout(current, classPayload);
+        const auto& layout = GetFieldLayout(current);
         JIT_ASSERT(layout.size.has_value());
         const auto& field = layout.fields[index];
         auto semantic = CHIR::GetFieldOfType(const_cast<CHIR::Type&>(*current), index, builder);
@@ -149,8 +154,7 @@ FieldLayout TypeRegistry::ResolveField(const CHIR::Type* type, const std::vector
     std::vector<uint64_t> indices;
     indices.reserve(path.size());
     for (const auto& name : path) {
-        TypeLayout classPayload;
-        const auto& layout = GetFieldLayout(current, classPayload);
+        const auto& layout = GetFieldLayout(current);
         JIT_ASSERT(layout.size.has_value());
         const auto found = std::find_if(layout.fields.begin(), layout.fields.end(),
             [&](const FieldLayout& field) { return field.name == name; });

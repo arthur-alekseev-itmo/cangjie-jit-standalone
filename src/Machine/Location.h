@@ -89,3 +89,13 @@ private:
 
     Value value;
 };
+
+struct MemoryAddress {
+    const Location& base;
+    int32_t displacement = 0;
+};
+
+struct SizedMemoryAddress {
+    MemoryAddress address;
+    OperandWidth width;
+};

@@ -29,7 +29,8 @@ void CompileFunction::EmitReturnStore(FunctionContext* context) {
     auto* result = context->function->GetReturnValue();
     const auto width = SystemVCallingConvention::GetOperandWidth(context->signature.directReturnType->bitWidth);
     if (result->GetExpr()->GetExprKind() == CHIR::ExprKind::ALLOCATE) {
-        MemoryUtils::Load(context, context->placement.GetLocation(result), *destination, width, MOVE_SCRATCH);
+        const MemoryAddress address{context->placement.GetLocation(result)};
+        MemoryUtils::Load(context, address, *destination, width, MOVE_SCRATCH);
         return;
     }
     MemoryUtils::Move(context, context->placement.GetLocation(result), *destination, width, MOVE_SCRATCH);

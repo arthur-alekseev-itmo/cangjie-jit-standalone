@@ -27,8 +27,8 @@ void CompileLoad::Compile(FunctionContext* context, LoweredInstruction* instruct
         );
         return;
     }
-    const auto width = MemoryUtils::GetScalarMemoryWidth(context, *load.GetLocation());
-    if (!width) {
+    const auto access = MemoryUtils::ResolveScalarAccess(context, *load.GetLocation());
+    if (!access) {
         return;
     }
     JIT_ASSERT(instruction->defs.size() == 1);
@@ -36,9 +36,9 @@ void CompileLoad::Compile(FunctionContext* context, LoweredInstruction* instruct
     const auto result = context->numeration->GetBodyId(instruction->defs.front());
     MemoryUtils::Load(
         context,
-        placement.GetLocation(load.GetLocation()),
+        access->address,
         placement.GetLocation(result),
-        *width,
+        access->width,
         GPRegisterType::R11
     );
 }

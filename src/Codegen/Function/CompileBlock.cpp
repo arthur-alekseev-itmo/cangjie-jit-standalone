@@ -123,6 +123,7 @@ void CompileBlock::CompileExpression(
             CompileNumericCast::Compile(context, &instruction);
             break;
         case CHIR::ExprKind::STORE:
+        case CHIR::ExprKind::STORE_ELEMENT_REF:
             CompileStore::Compile(context, &instruction);
             break;
         default:

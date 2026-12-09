@@ -9,6 +9,8 @@
 #include <unordered_map>
 #include <vector>
 
+class TypeRegistry;
+
 namespace Cangjie::CHIR {
 class ClassDef;
 class Package;
@@ -19,7 +21,7 @@ public:
     CangjieRuntime(const std::string& location, bool defaultStackGrowEnabled, bool loggingEnabled) noexcept;
     ~CangjieRuntime();
 
-    void PublishClasses(const std::vector<Cangjie::CHIR::Package*>& packages);
+    void PublishClasses(const std::vector<Cangjie::CHIR::Package*>& packages, TypeRegistry& types);
     MapleRuntime::TypeInfo* ResolveClass(const Cangjie::CHIR::ClassType& type);
     CangjieRuntimeBindings* GetBindings();
     NativePackageLoader& GetPackageLoader() noexcept { return *package_loader; }
