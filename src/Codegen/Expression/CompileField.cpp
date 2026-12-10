@@ -14,12 +14,12 @@ FieldOperand ResolveField(TypeRegistry& types, const CHIR::Expression& expressio
     if (expression.GetExprKind() == CHIR::ExprKind::FIELD) {
         const auto& field = static_cast<const CHIR::Field&>(expression);
         auto* base = field.GetBase();
-        JIT_ASSERT(base->IsLocalVar() && base->GetType()->IsStruct());
+        JIT_ASSERT((base->IsLocalVar() || base->IsParameter()) && base->GetType()->IsStruct());
         return {base, types.ResolveField(base->GetType(), field.GetPath())};
     }
     const auto& field = static_cast<const CHIR::FieldByName&>(expression);
     auto* base = field.GetBase();
-    JIT_ASSERT(base->IsLocalVar() && base->GetType()->IsStruct());
+    JIT_ASSERT((base->IsLocalVar() || base->IsParameter()) && base->GetType()->IsStruct());
     return {base, types.ResolveField(base->GetType(), field.GetNames())};
 }
 }  // namespace
@@ -32,12 +32,13 @@ void CompileField::Compile(FunctionContext* context, LoweredInstruction* instruc
     JIT_ASSERT(object_layout.size && field_layout.size && instruction->defs.size() == 1);
     auto& placement = context->placement;
     const auto result = context->numeration->GetBodyId(instruction->defs.front());
-    MemoryUtils::CopyFrameField(
+    MemoryUtils::CopyStructField(
         context,
         placement.GetLocation(base),
         *object_layout.size,
         field.offset,
         placement.GetLocation(result),
-        *field_layout.size
+        *field_layout.size,
+        base->IsParameter()
     );
 }

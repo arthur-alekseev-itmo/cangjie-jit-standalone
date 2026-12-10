@@ -161,6 +161,19 @@ void MemoryUtils::Move(FunctionContext* context, const Location& from, const Loc
     MoveOperands(context->codegen.assembler, ToOperand(from, width, bytes), ToOperand(to, width, bytes), width, workbench);
 }
 
+void MemoryUtils::MoveFrameAddress(
+    FunctionContext* context, const Location& from, const Location& to, size_t size, GPRegisterType workbench
+) {
+    auto& assembler = context->codegen.assembler;
+    const auto* reg = to.AsGpRegister();
+    const auto destination = GpOperand(reg ? reg->type : workbench, OperandWidth::QWORD);
+    JIT_CHECKED(!assembler.lea(destination, x86::ptr(x86::rbp, FrameDisplacement(from, size))));
+    if (!reg) {
+        MoveOperands(assembler, destination, ToOperand(to, OperandWidth::QWORD, sizeof(uint64_t)),
+            OperandWidth::QWORD, workbench);
+    }
+}
+
 void MemoryUtils::MoveImmediate(FunctionContext* context, uint64_t bits, const Location& to,
     OperandWidth width, GPRegisterType workbench) {
     auto& assembler = context->codegen.assembler;
@@ -281,29 +294,42 @@ void MemoryUtils::CopyFromAddress(FunctionContext* context, const Location& addr
     }
 }
 
-void MemoryUtils::CopyToAddress(FunctionContext* context, const Location& from, const Location& address, size_t size) {
+void MemoryUtils::CopyToAddress(
+    FunctionContext* context, const Location& from, const Location& to, size_t size, bool from_indirect
+) {
     if (size != 0) {
         auto& assembler = context->codegen.assembler;
-        const auto base = MaterializeAddress(assembler, address, GPRegisterType::R11);
-        CopyBytes(assembler, x86::rbp, FrameDisplacement(from, size), base, 0, size);
+        const auto destination = MaterializeAddress(assembler, to, GPRegisterType::R11);
+        if (from_indirect) {
+            const auto source = MaterializeAddress(assembler, from, GPRegisterType::RAX);
+            CopyBytes(assembler, source, 0, destination, 0, size);
+        } else {
+            CopyBytes(assembler, x86::rbp, FrameDisplacement(from, size), destination, 0, size);
+        }
     }
 }
 
-void MemoryUtils::CopyFrameField(
+void MemoryUtils::CopyStructField(
     FunctionContext* context,
     const Location& from,
     size_t object_size,
     size_t field_offset,
     const Location& to,
-    size_t field_size
+    size_t field_size,
+    bool from_indirect
 ) {
     JIT_ASSERT(field_offset <= object_size && field_size <= object_size - field_offset);
-    CopyBytes(
-        context->codegen.assembler,
-        x86::rbp,
-        FrameDisplacement(from, object_size, field_offset),
-        x86::rbp,
-        FrameDisplacement(to, field_size),
-        field_size
-    );
+    if (field_size == 0) {
+        return;
+    }
+    auto& assembler = context->codegen.assembler;
+    const auto to_offset = FrameDisplacement(to, field_size);
+    if (from_indirect) {
+        JIT_ASSERT(field_offset <= static_cast<size_t>(std::numeric_limits<int32_t>::max()) - field_size);
+        const auto source = MaterializeAddress(assembler, from, GPRegisterType::R11);
+        CopyBytes(assembler, source, static_cast<int32_t>(field_offset), x86::rbp, to_offset, field_size);
+    } else {
+        CopyBytes(assembler, x86::rbp, FrameDisplacement(from, object_size, field_offset), x86::rbp, to_offset,
+            field_size);
+    }
 }

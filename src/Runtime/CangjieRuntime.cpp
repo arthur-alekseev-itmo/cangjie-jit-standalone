@@ -8,6 +8,9 @@
 #include "cangjie/Utils/ConstantsUtils.h"
 
 #include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <new>
 #include <stdexcept>
 #include <string_view>
 #include <iostream>
@@ -19,6 +22,13 @@ namespace {
 namespace CHIR = Cangjie::CHIR;
 constexpr uint8_t CLASS_TYPE_KIND = 0x80;
 constexpr uint8_t HAS_REFERENCE_FIELDS = 0x1;
+
+// Native RawArray<UInt8> stores its payload immediately after these two words.
+struct StringLiteralBackingHeader {
+    MapleRuntime::TypeInfo* typeInfo;
+    uint64_t length;
+};
+static_assert(sizeof(StringLiteralBackingHeader) == 16);
 
 using LocalClassIndices = std::unordered_map<const CHIR::ClassDef*, std::optional<size_t>>;
 
@@ -185,7 +195,7 @@ void CangjieRuntime::InitRuntime(bool loggingEnabled) {
 
 CangjieRuntime::~CangjieRuntime() {
     bindings->GetFiniRuntime()();
-    // Keep imported and JIT metadata alive until the runtime collector has stopped.
+    // Keep imported metadata, JIT metadata, and literal backing alive until the collector stops.
     package_loader.reset();
 }
 
@@ -250,6 +260,26 @@ MapleRuntime::TypeInfo* CangjieRuntime::ResolveClass(const CHIR::ClassType& type
         throw std::invalid_argument("unsupported JIT class metadata: " + CHIR::GetTypeQualifiedName(type, true));
     }
     return reinterpret_cast<MapleRuntime::TypeInfo*>(localClassMetadata.types[*local->second]);
+}
+
+uintptr_t CangjieRuntime::GetStringLiteralBacking(std::string_view bytes) {
+    if (bytes.size() > std::numeric_limits<uint32_t>::max()) {
+        throw std::length_error("Cangjie string literal exceeds the 32-bit byte length limit");
+    }
+    if (const auto found = stringLiteralBackings.find(bytes); found != stringLiteralBackings.end()) {
+        return reinterpret_cast<uintptr_t>(found->second.get());
+    }
+
+    auto* typeInfo = package_loader->ResolveUInt8ArrayType();
+    std::unique_ptr<std::byte[]> backing(new std::byte[sizeof(StringLiteralBackingHeader) + bytes.size()]);
+    new (backing.get()) StringLiteralBackingHeader{typeInfo, bytes.size()};
+    auto* payload = backing.get() + sizeof(StringLiteralBackingHeader);
+    if (!bytes.empty()) {
+        std::memcpy(payload, bytes.data(), bytes.size());
+    }
+    const std::string_view storedBytes(reinterpret_cast<const char*>(payload), bytes.size());
+    const auto literal = stringLiteralBackings.try_emplace(storedBytes, std::move(backing)).first;
+    return reinterpret_cast<uintptr_t>(literal->second.get());
 }
 
 CangjieRuntimeBindings* CangjieRuntime::GetBindings() {

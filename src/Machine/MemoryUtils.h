@@ -20,6 +20,14 @@ public:
         GPRegisterType workbench
     );
 
+    static void MoveFrameAddress(
+        FunctionContext* context,
+        const Location& from,
+        const Location& to,
+        size_t size,
+        GPRegisterType workbench
+    );
+
     static void MoveImmediate(
         FunctionContext* context,
         uint64_t bits,
@@ -57,14 +65,21 @@ public:
 
     static void CopyFromAddress(FunctionContext* context, const Location& address, const Location& to, size_t size);
 
-    static void CopyToAddress(FunctionContext* context, const Location& from, const Location& address, size_t size);
+    static void CopyToAddress(
+        FunctionContext* context,
+        const Location& from,
+        const Location& to,
+        size_t size,
+        bool from_indirect
+    );
 
-    static void CopyFrameField(
+    static void CopyStructField(
         FunctionContext* context,
         const Location& from,
         size_t object_size,
         size_t field_offset,
         const Location& to,
-        size_t field_size
+        size_t field_size,
+        bool from_indirect
     );
 };

@@ -11,6 +11,7 @@ class TypeTemplate;
 
 using SymbolName = std::string_view;
 using TypeInfoLookupFunction = MapleRuntime::TypeInfo* (*)(const char*);
+using TypeTemplateLookupFunction = MapleRuntime::TypeTemplate* (*)(char*);
 using TypeInfoCreationFunction = MapleRuntime::TypeInfo* (*)(MapleRuntime::TypeTemplate*, uint32_t, MapleRuntime::TypeInfo**);
 using TypeUUIDFunction = uint32_t (*)(MapleRuntime::TypeInfo*);
 

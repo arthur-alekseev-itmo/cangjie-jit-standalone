@@ -4,6 +4,7 @@
 #include "cangjie/CHIR/IR/Type/ClassDef.h"
 #include "cangjie/CHIR/IR/Type/Type.h"
 #include "cangjie/Mangle/CHIRTypeManglingUtils.h"
+#include "cangjie/Utils/ConstantsUtils.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -124,4 +125,25 @@ MapleRuntime::TypeInfo* NativePackageLoader::ResolveType(std::string_view packag
         throw std::runtime_error("Cangjie TypeInfo not found: " + mangled_name);
     }
     return info;
+}
+
+MapleRuntime::TypeInfo* NativePackageLoader::ResolveUInt8ArrayType() {
+    if (uint8_array_type) {
+        return uint8_array_type;
+    }
+    EnsurePackage(Cangjie::CORE_PACKAGE_NAME);
+    char name[] = "RawArray";
+    auto* arrayTemplate = bindings.GetTypeTemplate()(name);
+    if (!arrayTemplate) {
+        throw std::runtime_error("Cangjie TypeTemplate not found: RawArray");
+    }
+    auto* component = bindings.GetTypeByName()("UInt8");
+    if (!component) {
+        throw std::runtime_error("Cangjie TypeInfo not found: UInt8");
+    }
+    uint8_array_type = bindings.GetCreateTypeInfo()(arrayTemplate, 1, &component);
+    if (!uint8_array_type) {
+        throw std::runtime_error("Cangjie TypeInfo creation failed: RawArray<UInt8>");
+    }
+    return uint8_array_type;
 }

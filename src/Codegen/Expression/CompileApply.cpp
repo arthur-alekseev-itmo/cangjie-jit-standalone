@@ -37,7 +37,7 @@ CodeAddress ResolveTarget(GlobalContext& global, CHIR::Function* callee) {
     return global.functions.Request(global, callee);
 }
 
-void ValidateSignature(const LoweredSignature& signature, size_t argument_count) {
+void ValidateSignature(TypeRegistry& types, const LoweredSignature& signature, size_t argument_count) {
     JIT_ASSERT(!signature.indirectReturn || signature.returnType->IsUnit() || signature.returnType->IsNothing() ||
         signature.returnType->IsStruct());
     const size_t first_arg = signature.indirectReturn ? 1 : 0;
@@ -45,7 +45,8 @@ void ValidateSignature(const LoweredSignature& signature, size_t argument_count)
     for (size_t i = first_arg; i < first_arg + argument_count; ++i) {
         const auto& param = signature.params[i];
         JIT_CHECKED(param.kind == LoweredParamKind::ORIGINAL &&
-            (param.abiType.kind != LoweredParamTypeKind::POINTER || TypeUtils::StripRef(param.type)->IsClass()));
+            (param.abiType.kind != LoweredParamTypeKind::POINTER || TypeUtils::StripRef(param.type)->IsClass() ||
+                (param.type->IsStruct() && !param.type->IsGenericRelated() && types.Get(param.type).size.has_value())));
     }
 }
 
@@ -86,14 +87,19 @@ void PrepareArguments(
         }
     }
     for (size_t i = 0; i < args.size(); ++i) {
-        const auto width = SystemVCallingConvention::GetOperandWidth(signature.params[first_arg + i].abiType.bitWidth);
-        MemoryUtils::Move(
-            context,
-            context->placement.GetLocation(args[i]),
-            OutgoingLocation(abi.parameterLocations[first_arg + i]),
-            width,
-            SCRATCH
-        );
+        const auto& param = signature.params[first_arg + i];
+        const auto* arg = args[i];
+        const auto& from = context->placement.GetLocation(arg);
+        const auto to = OutgoingLocation(abi.parameterLocations[first_arg + i]);
+        if (param.type->IsStruct()) {
+            JIT_ASSERT(arg->GetType() == param.type && (arg->IsParameter() || arg->IsLocalVar()));
+            if (!arg->IsParameter()) {
+                MemoryUtils::MoveFrameAddress(context, from, to, *context->global->types.Get(param.type).size, SCRATCH);
+                continue;
+            }
+        }
+        const auto width = SystemVCallingConvention::GetOperandWidth(param.abiType.bitWidth);
+        MemoryUtils::Move(context, from, to, width, SCRATCH);
     }
 }
 
@@ -134,7 +140,7 @@ void CompileApply::Compile(FunctionContext* context, LoweredInstruction* apply) 
     auto* callee = GetDirectCallee(call);
     const auto signature = LowerSignature(context->global->types).Run(*callee);
     const auto args = call.GetArgs();
-    ValidateSignature(signature, args.size());
+    ValidateSignature(context->global->types, signature, args.size());
     const auto abi = SystemVCallingConvention::GetPlacement(signature);
     std::optional<LowValID> struct_result;
     if (signature.returnType->IsStruct()) {

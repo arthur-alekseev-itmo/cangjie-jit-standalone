@@ -24,6 +24,7 @@ public:
     CodeAddress Resolve(std::string_view package, std::string_view mangled_symbol);
     MapleRuntime::TypeInfo* ResolveClass(const Cangjie::CHIR::ClassType& type);
     MapleRuntime::TypeInfo* ResolveType(std::string_view package, const Cangjie::CHIR::Type& type);
+    MapleRuntime::TypeInfo* ResolveUInt8ArrayType();
 
 private:
     struct Library {
@@ -35,6 +36,7 @@ private:
     std::vector<std::filesystem::path> search_paths;
     std::vector<Library> loaded_libraries;
     std::unordered_map<std::string, size_t> packages;
+    MapleRuntime::TypeInfo* uint8_array_type{};
 
     size_t EnsurePackage(const std::string& package);
 };

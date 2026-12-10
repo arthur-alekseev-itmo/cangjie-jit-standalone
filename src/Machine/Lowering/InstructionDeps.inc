@@ -23,11 +23,11 @@ INSTRUCTION_DEPS(TRY_ALLOCATE, IsClassAllocation(instruction) ? CallClobbers() :
 INSTRUCTION_DEPS(CONSTANT, {GpClobber(GPRegisterType::R11)})
 INSTRUCTION_DEPS(BRANCH, {GpClobber(GPRegisterType::R11)})
 INSTRUCTION_DEPS(LOAD, MemoryClobbers(IsManagedFieldAddress(*static_cast<const CHIR::Load&>(instruction).GetLocation())))
-INSTRUCTION_DEPS(STORE, MemoryClobbers(IsManagedFieldAddress(*static_cast<const CHIR::Store&>(instruction).GetLocation())))
+INSTRUCTION_DEPS(STORE, StoreClobbers(static_cast<const CHIR::Store&>(instruction)))
 INSTRUCTION_DEPS(STORE_ELEMENT_REF,
     MemoryClobbers(TypeUtils::AsClassType(static_cast<const CHIR::StoreElementRef&>(instruction).GetValue()->GetType())))
-INSTRUCTION_DEPS(FIELD, {GpClobber(GPRegisterType::R10)})
-INSTRUCTION_DEPS(FIELD_BY_NAME, {GpClobber(GPRegisterType::R10)})
+INSTRUCTION_DEPS(FIELD, FieldClobbers(*static_cast<const CHIR::Field&>(instruction).GetBase()))
+INSTRUCTION_DEPS(FIELD_BY_NAME, FieldClobbers(*static_cast<const CHIR::FieldByName&>(instruction).GetBase()))
 INSTRUCTION_DEPS(NUMERIC_CAST, {GpClobber(GPRegisterType::R11), GpClobber(GPRegisterType::R10),
     Location::SimdRegister(0, OperandWidth::QWORD)})
 INSTRUCTION_DEPS(NEG, {GpClobber(GPRegisterType::R11)})

@@ -83,6 +83,18 @@ std::vector<Location> MemoryClobbers(bool managedField) {
     return {GpClobber(GPRegisterType::R11), GpClobber(GPRegisterType::R10)};
 }
 
+std::vector<Location> StoreClobbers(const CHIR::Store& store) {
+    auto clobbers = MemoryClobbers(IsManagedFieldAddress(*store.GetLocation()));
+    if (store.GetValue()->IsParameter() && store.GetValue()->GetType()->IsStruct()) {
+        clobbers.push_back(GpClobber(GPRegisterType::RAX));
+    }
+    return clobbers;
+}
+
+std::vector<Location> FieldClobbers(const CHIR::Value& base) {
+    return base.IsParameter() ? MemoryClobbers(false) : std::vector<Location>{GpClobber(GPRegisterType::R10)};
+}
+
 std::vector<Location> GetInstructionClobbers(const CHIR::Expression& instruction) {
     switch (instruction.GetExprKind()) {
 #define INSTRUCTION_DEPS(kind, ...) case CHIR::ExprKind::kind: return __VA_ARGS__;

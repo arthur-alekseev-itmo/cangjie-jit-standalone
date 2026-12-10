@@ -40,6 +40,9 @@ JIT_RUNTIME_FUNCTION(CangjieToNativeStub, void*, "CJ_MCC_C2NStub", true)
 // Looks up type information by mangled name.
 JIT_RUNTIME_FUNCTION(TypeByName, TypeInfoLookupFunction, "CJ_MCC_GetTypeByMangledName", true)
 
+// Looks up a type template by name. The runtime may normalize the writable name in place.
+JIT_RUNTIME_FUNCTION(TypeTemplate, TypeTemplateLookupFunction, "CJ_MCC_GetTypeTemplate", true)
+
 // Retrieves or creates type information.
 JIT_RUNTIME_FUNCTION(CreateTypeInfo, TypeInfoCreationFunction, "CJ_MCC_GetOrCreateTypeInfo", true)
 

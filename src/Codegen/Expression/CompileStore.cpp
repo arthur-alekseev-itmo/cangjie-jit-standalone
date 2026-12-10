@@ -41,16 +41,20 @@ void CompileStore::Compile(FunctionContext* context, LoweredInstruction* instruc
     auto& store = static_cast<CHIR::Store&>(*instruction->instruction);
     const auto* type = TypeUtils::StripRef(store.GetLocation()->GetType());
     if (type->IsStruct()) {
-        auto* address = store.GetLocation();
+        const auto* from = store.GetValue();
+        const auto* to = store.GetLocation();
         const auto& layout = context->global->types.Get(type);
-        JIT_ASSERT(layout.size && store.GetValue()->GetType() == type && address->IsLocalVar() &&
-                    static_cast<const CHIR::LocalVar*>(address)->GetExpr()->GetExprKind() == CHIR::ExprKind::ALLOCATE);
+        JIT_ASSERT(
+            layout.size && from->GetType() == type && (from->IsParameter() || from->IsLocalVar()) && to->IsLocalVar() &&
+            static_cast<const CHIR::LocalVar*>(to)->GetExpr()->GetExprKind() == CHIR::ExprKind::ALLOCATE
+        );
         auto& placement = context->placement;
         MemoryUtils::CopyToAddress(
             context,
-            placement.GetLocation(store.GetValue()),
-            placement.GetLocation(address),
-            *layout.size
+            placement.GetLocation(from),
+            placement.GetLocation(to),
+            *layout.size,
+            from->IsParameter()
         );
         return;
     }
