@@ -8,6 +8,7 @@ public:
     static constexpr size_t OBJECT_HEADER_SIZE = sizeof(uint64_t);
 
     explicit TypeRegistry(CHIR::CHIRBuilder& builder) : builder(builder) {}
+    CHIR::CHIRBuilder& GetBuilder() const { return builder; }
     const TypeLayout& Get(const CHIR::Type* type);
     const TypeLayout& GetClassPayload(const CHIR::ClassType& type);
 

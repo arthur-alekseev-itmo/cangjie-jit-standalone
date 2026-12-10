@@ -12,7 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
-class TypeRegistry;
+struct GlobalContext;
 
 namespace Cangjie::CHIR {
 class ClassDef;
@@ -24,7 +24,7 @@ public:
     CangjieRuntime(const std::string& location, bool defaultStackGrowEnabled, bool loggingEnabled) noexcept;
     ~CangjieRuntime();
 
-    void PublishClasses(const std::vector<Cangjie::CHIR::Package*>& packages, TypeRegistry& types);
+    void PublishClasses(const std::vector<Cangjie::CHIR::Package*>& packages, GlobalContext& context);
     MapleRuntime::TypeInfo* ResolveClass(const Cangjie::CHIR::ClassType& type);
     uintptr_t GetStringLiteralBacking(std::string_view bytes);
     CangjieRuntimeBindings* GetBindings();

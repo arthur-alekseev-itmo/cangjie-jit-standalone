@@ -1,21 +1,24 @@
 #include "CangjieRuntime.h"
-#include "Context/TypeRegistry/TypeRegistry.h"
-#include "JitAssert.h"
-#include "Utils/TypeUtils.h"
-#include "cangjie/CHIR/IR/Package.h"
-#include "cangjie/CHIR/IR/Type/ClassDef.h"
-#include "cangjie/Mangle/CHIRTypeManglingUtils.h"
-#include "cangjie/Utils/ConstantsUtils.h"
+
+#include <dlfcn.h>
 
 #include <cstdlib>
 #include <cstring>
+#include <iostream>
 #include <limits>
 #include <new>
 #include <stdexcept>
 #include <string_view>
-#include <iostream>
-#include <dlfcn.h>
 #include <utility>
+
+#include "Context/GlobalContext.h"
+#include "JitAssert.h"
+#include "Utils/TypeUtils.h"
+#include "cangjie/CHIR/IR/Package.h"
+#include "cangjie/CHIR/IR/Type/ClassDef.h"
+#include "cangjie/CHIR/IR/Value/Value.h"
+#include "cangjie/Mangle/CHIRTypeManglingUtils.h"
+#include "cangjie/Utils/ConstantsUtils.h"
 
 namespace {
 
@@ -37,11 +40,12 @@ struct ClassCandidate {
     const TypeLayout& payload;
     std::optional<size_t>& index;
     std::vector<JitMetadata::FieldLayout> fields;
+    std::optional<JitMetadata::TypeRef> superclass;
     std::vector<size_t> dependents;
 };
 
 bool SupportsLocalClass(const CHIR::ClassDef& definition) {
-    if (!definition.IsClass() || definition.IsAbstract()) {
+    if (!definition.IsClass()) {
         return false;
     }
 
@@ -50,14 +54,7 @@ bool SupportsLocalClass(const CHIR::ClassDef& definition) {
         return false;
     }
 
-    const auto* superclass = definition.GetSuperClassDef();
-    const bool isCoreSuperclass = superclass && superclass->GetPackageName() == Cangjie::CORE_PACKAGE_NAME;
-    const bool hasObjectSuperclass = isCoreSuperclass && superclass->GetSrcCodeIdentifier() == Cangjie::OBJECT_NAME;
-    if (!hasObjectSuperclass) {
-        return false;
-    }
-
-    return definition.GetImplementedInterfacesNum() == 0;
+    return definition.GetSuperClassDef() && definition.GetImplementedInterfacesNum() == 0;
 }
 
 std::optional<JitMetadata::RuntimeTypeAddress> ResolveNativeType(NativePackageLoader& packages, const CHIR::Type& type) {
@@ -69,6 +66,35 @@ std::optional<JitMetadata::RuntimeTypeAddress> ResolveNativeType(NativePackageLo
     } catch (const std::runtime_error&) {
         return std::nullopt;
     }
+}
+
+bool ResolveSuperclass(
+    ClassCandidate& candidate,
+    const LocalClassIndices& localIndices,
+    std::vector<ClassCandidate>& candidates,
+    NativePackageLoader& packages
+) {
+    const auto* parent = candidate.definition.GetSuperClassDef();
+    const auto local = localIndices.find(parent);
+    if (local != localIndices.end()) {
+        if (!local->second) {
+            return false;
+        }
+        const auto index = *local->second;
+        candidates[index].dependents.push_back(*candidate.index);
+        candidate.superclass = JitMetadata::LocalTypeIndex{static_cast<uint32_t>(index)};
+        return true;
+    }
+    const bool isCoreClass = parent->GetPackageName() == Cangjie::CORE_PACKAGE_NAME;
+    const bool isObject = parent->GetSrcCodeIdentifier() == Cangjie::OBJECT_NAME;
+    if (!isCoreClass || !isObject) {
+        return false;
+    }
+    if (auto native = ResolveNativeType(packages, *candidate.definition.GetSuperClassTy())) {
+        candidate.superclass = *native;
+        return true;
+    }
+    return false;
 }
 
 bool ResolveClassFields(
@@ -108,7 +134,7 @@ void RejectClass(ClassCandidate& candidate, std::vector<size_t>& rejected) {
     candidate.index.reset();
 }
 
-JitMetadata::TypeInfo BuildClassTypeInfo(ClassCandidate& candidate, JitMetadata::RuntimeTypeAddress superclass) {
+JitMetadata::TypeInfo BuildClassTypeInfo(ClassCandidate& candidate) {
     const auto& payload = candidate.payload;
     JitMetadata::TypeInfo record{};
     record.name = CHIR::GetTypeQualifiedName(*candidate.definition.GetType(), true);
@@ -116,16 +142,19 @@ JitMetadata::TypeInfo BuildClassTypeInfo(ClassCandidate& candidate, JitMetadata:
     record.flags = payload.referenceOffsets.empty() ? 0 : HAS_REFERENCE_FIELDS;
     record.size = static_cast<uint32_t>(*payload.size);
     record.alignment = static_cast<uint32_t>(*payload.alignment);
-    record.superclass = superclass;
+    record.superclass = candidate.superclass;
     record.gcLayout.referenceOffsets.assign(payload.referenceOffsets.begin(), payload.referenceOffsets.end());
     record.fields = std::move(candidate.fields);
     return record;
 }
 
-std::vector<JitMetadata::TypeInfo> BuildClassTypeInfos(
-    std::vector<ClassCandidate>& candidates,
-    JitMetadata::RuntimeTypeAddress superclass
-) {
+void RemapClassIndex(JitMetadata::TypeRef& type, const std::vector<ClassCandidate>& candidates) {
+    if (auto* local = std::get_if<JitMetadata::LocalTypeIndex>(&type)) {
+        local->index = static_cast<uint32_t>(*candidates[local->index].index);
+    }
+}
+
+std::vector<JitMetadata::TypeInfo> BuildClassTypeInfos(std::vector<ClassCandidate>& candidates) {
     size_t count = 0;
     for (auto& candidate : candidates) {
         if (candidate.index) {
@@ -138,14 +167,72 @@ std::vector<JitMetadata::TypeInfo> BuildClassTypeInfos(
         if (!candidate.index) {
             continue;
         }
+        RemapClassIndex(*candidate.superclass, candidates);
         for (auto& field : candidate.fields) {
-            if (auto* local = std::get_if<JitMetadata::LocalTypeIndex>(&field.type)) {
-                local->index = static_cast<uint32_t>(*candidates[local->index].index);
-            }
+            RemapClassIndex(field.type, candidates);
         }
-        records.push_back(BuildClassTypeInfo(candidate, superclass));
+        records.push_back(BuildClassTypeInfo(candidate));
     }
     return records;
+}
+
+JitMetadata::TypeRef DispatchTypeRef(
+    const CHIR::ClassDef& definition,
+    const LocalClassIndices& indices,
+    CangjieRuntime& runtime
+) {
+    const auto local = indices.find(&definition);
+    if (local != indices.end()) {
+        JIT_ASSERT(local->second);
+        return JitMetadata::LocalTypeIndex{static_cast<uint32_t>(*local->second)};
+    }
+    return JitMetadata::RuntimeTypeAddress{reinterpret_cast<uintptr_t>(runtime.ResolveClass(*definition.GetType()))};
+}
+
+void AppendClassDispatch(
+    JitMetadata::ModuleMetadata& module,
+    const ClassCandidate& candidate,
+    const LocalClassIndices& indices,
+    GlobalContext& context
+) {
+    auto& record = module.types[*candidate.index];
+    std::vector<const CHIR::ClassDef*> ancestors;
+    for (auto* type = &candidate.definition; type && !type->GetType()->IsAny(); type = type->GetSuperClassDef()) {
+        ancestors.push_back(type);
+    }
+    const JitMetadata::TypeRef target = JitMetadata::LocalTypeIndex{static_cast<uint32_t>(*candidate.index)};
+    const auto& tables = candidate.definition.GetDefVTable();
+    for (auto it = ancestors.rbegin(); it != ancestors.rend(); ++it) {
+        const auto& introducing = **it;
+        JitMetadata::ExtensionData extension{};
+        extension.target = target;
+        extension.interfaceType = DispatchTypeRef(introducing, indices, context.runtime);
+        extension.direct = &introducing == candidate.definition.GetSuperClassDef();
+        extension.dispatchUpToDate = true;
+        const auto& table = tables.GetExpectedTypeVTable(*introducing.GetType());
+        for (const auto& slot : table.GetVirtualMethods()) {
+            auto* method = slot.GetVirtualMethod();
+            if (method->IsPureAbstract()) {
+                extension.methodSlots.push_back(0);
+                extension.methodOuterTypes.push_back(target);
+                continue;
+            }
+            const auto entry = method->IsImportedFunc() ? context.runtime.GetPackageLoader().Resolve(
+                                                              method->GetPackageName(),
+                                                              method->GetIdentifierWithoutPrefix()
+                                                          )
+                                                        : context.functions.Request(context, method);
+            extension.methodSlots.push_back(entry);
+            const auto* owner = method->GetParentCustomTypeDef();
+            extension.methodOuterTypes.push_back(
+                DispatchTypeRef(static_cast<const CHIR::ClassDef&>(*owner), indices, context.runtime)
+            );
+        }
+        record.innerExtensions.push_back({static_cast<uint32_t>(module.extensions.size())});
+        module.extensions.push_back(std::move(extension));
+    }
+    JIT_CHECKED(record.innerExtensions.size() < 0x4000);
+    record.inheritedExtensionCount = static_cast<uint16_t>(record.innerExtensions.size());
 }
 
 } // namespace
@@ -199,7 +286,10 @@ CangjieRuntime::~CangjieRuntime() {
     package_loader.reset();
 }
 
-void CangjieRuntime::PublishClasses(const std::vector<CHIR::Package*>& packages, TypeRegistry& types) {
+void CangjieRuntime::PublishClasses(
+    const std::vector<CHIR::Package*>& packages,
+    GlobalContext& context
+) {
     JIT_ASSERT(localClassIndices.empty());
     std::vector<ClassCandidate> candidates;
     for (const auto* package : packages) {
@@ -208,27 +298,23 @@ void CangjieRuntime::PublishClasses(const std::vector<CHIR::Package*>& packages,
             if (!SupportsLocalClass(*definition)) {
                 continue;
             }
-            const auto& payload = types.GetClassPayload(*definition->GetType());
+            const auto& payload = context.types.GetClassPayload(*definition->GetType());
             if (!payload.size || payload.fields.size() > UINT16_MAX) {
                 continue;
             }
             index = candidates.size();
-            candidates.push_back({*definition, payload, index, {}, {}});
+            candidates.push_back({*definition, payload, index, {}, {}, {}});
         }
     }
     if (candidates.empty()) {
         return;
     }
-    const auto superclass = ResolveNativeType(*package_loader, *candidates.front().definition.GetSuperClassTy());
-    if (!superclass) {
-        for (auto& candidate : candidates) {
-            candidate.index.reset();
-        }
-        return;
-    }
-
     std::vector<size_t> rejected;
     for (auto& candidate : candidates) {
+        if (!ResolveSuperclass(candidate, localClassIndices, candidates, *package_loader)) {
+            RejectClass(candidate, rejected);
+            continue;
+        }
         if (!ResolveClassFields(candidate, localClassIndices, candidates, *package_loader)) {
             RejectClass(candidate, rejected);
         }
@@ -240,10 +326,15 @@ void CangjieRuntime::PublishClasses(const std::vector<CHIR::Package*>& packages,
     }
 
     JitMetadata::ModuleMetadata module;
-    module.types = BuildClassTypeInfos(candidates, *superclass);
+    module.types = BuildClassTypeInfos(candidates);
 
     if (module.types.empty()) {
         return;
+    }
+    for (const auto& candidate : candidates) {
+        if (candidate.index) {
+            AppendClassDispatch(module, candidate, localClassIndices, context);
+        }
     }
     localClassMetadata = module.Serialize(IsStackGrowthEnabled());
     for (const auto address : localClassMetadata.types) {

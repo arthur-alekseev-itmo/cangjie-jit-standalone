@@ -24,8 +24,8 @@ uint32_t GetObjectAllocationSize(const CangjieRuntimeBindings& bindings, const v
 
 void CompileClassAllocation(FunctionContext* context, CHIR::AllocateBase& allocation, const Location& result) {
     const auto& type = static_cast<const CHIR::ClassType&>(*allocation.GetType());
-    JIT_ASSERT(!type.IsGenericRelated() && !type.IsLocalRegion() && !type.IsAutoEnv() &&
-        !type.GetClassDef()->GetFinalizer());
+    JIT_ASSERT(!type.IsGenericRelated() && !type.IsLocalRegion() && !type.IsAutoEnv());
+    JIT_ASSERT(!type.GetClassDef()->GetFinalizer() && !type.GetClassDef()->IsAbstract());
     auto& runtime = context->global->runtime;
     const auto* typeInfo = runtime.ResolveClass(type);
     const auto& bindings = *runtime.GetBindings();

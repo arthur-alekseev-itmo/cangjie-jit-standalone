@@ -14,9 +14,9 @@ void CompileLoad::Compile(FunctionContext* context, LoweredInstruction* instruct
         JIT_ASSERT(layout.size && instruction->defs.size() == 1);
         if (!layout.referenceOffsets.empty()) {
             const auto* address = load.GetLocation();
-            JIT_ASSERT(address->IsLocalVar() &&
-                        static_cast<const CHIR::LocalVar*>(address)->GetExpr()->GetExprKind() ==
-                            CHIR::ExprKind::ALLOCATE);
+            const auto localVar = static_cast<const CHIR::LocalVar*>(address);
+            const auto isAllocate = localVar->GetExpr()->GetExprKind() == CHIR::ExprKind::ALLOCATE;
+            JIT_ASSERT(address->IsLocalVar() && isAllocate);
         }
         auto& placement = context->placement;
         const auto result = context->numeration->GetBodyId(instruction->defs.front());

@@ -60,23 +60,25 @@ add_library(CompilerFrontend
     src/Diagnostics/StreamLogger.cpp
     src/Codegen/Runner.cpp
     src/Codegen/RuntimeCalls.cpp
-    src/Codegen/Expression/CompileAllocate.cpp
-    src/Codegen/Expression/CompileApply.cpp
-    src/Codegen/Expression/CompileBinop.cpp
-    src/Codegen/Expression/CompileBranch.cpp
-    src/Codegen/Expression/CompileClassStaticCast.cpp
-    src/Codegen/Expression/CompileConstant.cpp
-    src/Codegen/Expression/CompileDebug.cpp
-    src/Codegen/Expression/CompileException.cpp
-    src/Codegen/Expression/CompileExit.cpp
-    src/Codegen/Expression/CompileField.cpp
-    src/Codegen/Expression/CompileGoTo.cpp
-    src/Codegen/Expression/CompileLoad.cpp
-    src/Codegen/Expression/CompileInstanceOf.cpp
-    src/Codegen/Expression/CompileIntrinsic.cpp
-    src/Codegen/Expression/CompileNumericCast.cpp
-    src/Codegen/Expression/CompileStore.cpp
-    src/Codegen/Expression/CompileUnary.cpp
+    src/Codegen/Expression/Call/CallEmission.cpp
+    src/Codegen/Expression/Memory/CompileAllocate.cpp
+    src/Codegen/Expression/Call/CompileApply.cpp
+    src/Codegen/Expression/Math/CompileBinop.cpp
+    src/Codegen/Expression/Control/CompileBranch.cpp
+    src/Codegen/Expression/Class/CompileClassStaticCast.cpp
+    src/Codegen/Expression/Memory/CompileConstant.cpp
+    src/Codegen/Expression/Control/CompileDebug.cpp
+    src/Codegen/Expression/Exception/CompileException.cpp
+    src/Codegen/Expression/Control/CompileExit.cpp
+    src/Codegen/Expression/Memory/CompileField.cpp
+    src/Codegen/Expression/Control/CompileGoTo.cpp
+    src/Codegen/Expression/Memory/CompileLoad.cpp
+    src/Codegen/Expression/Class/CompileInstanceOf.cpp
+    src/Codegen/Expression/Call/CompileIntrinsic.cpp
+    src/Codegen/Expression/Call/CompileInvoke.cpp
+    src/Codegen/Expression/Math/CompileNumericCast.cpp
+    src/Codegen/Expression/Memory/CompileStore.cpp
+    src/Codegen/Expression/Math/CompileUnary.cpp
     src/Codegen/Function/CompileBlock.cpp
     src/Codegen/Function/CompileFunction.cpp
     src/Codegen/Function/CompileFunctionStub.cpp

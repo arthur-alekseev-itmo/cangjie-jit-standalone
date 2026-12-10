@@ -61,7 +61,9 @@ class LowerSignature final {
 public:
     explicit LowerSignature(TypeRegistry& types) : types(types) {}
     LoweredSignature Run(const CHIR::Function& function);
+    LoweredSignature RunVirtual(const CHIR::FuncType& methodType);
 
 private:
+    LoweredSignature Run(const CHIR::FuncType& funcType, const CHIR::Function* function);
     TypeRegistry& types;
 };

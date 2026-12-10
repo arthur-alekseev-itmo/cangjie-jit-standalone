@@ -1,25 +1,27 @@
 #include "CompileBlock.h"
-#include "Codegen/Expression/CompileAllocate.h"
-#include "Codegen/Expression/CompileApply.h"
-#include "Codegen/Expression/CompileBinop.h"
-#include "Codegen/Expression/CompileBranch.h"
-#include "Codegen/Expression/CompileClassStaticCast.h"
-#include "Codegen/Expression/CompileConstant.h"
-#include "Codegen/Expression/CompileDebug.h"
-#include "Codegen/Expression/CompileException.h"
-#include "Codegen/Expression/CompileExit.h"
-#include "Codegen/Expression/CompileField.h"
-#include "Codegen/Expression/CompileGoTo.h"
-#include "Codegen/Expression/CompileInstanceOf.h"
-#include "Codegen/Expression/CompileIntrinsic.h"
-#include "Codegen/Expression/CompileLoad.h"
-#include "Codegen/Expression/CompileNumericCast.h"
-#include "Codegen/Expression/CompileStore.h"
-#include "Codegen/Expression/CompileUnary.h"
+
+#include "Codegen/Expression/Memory/CompileAllocate.h"
+#include "Codegen/Expression/Call/CompileApply.h"
+#include "Codegen/Expression/Math/CompileBinop.h"
+#include "Codegen/Expression/Control/CompileBranch.h"
+#include "Codegen/Expression/Class/CompileClassStaticCast.h"
+#include "Codegen/Expression/Memory/CompileConstant.h"
+#include "Codegen/Expression/Control/CompileDebug.h"
+#include "Codegen/Expression/Exception/CompileException.h"
+#include "Codegen/Expression/Control/CompileExit.h"
+#include "Codegen/Expression/Memory/CompileField.h"
+#include "Codegen/Expression/Control/CompileGoTo.h"
+#include "Codegen/Expression/Class/CompileInstanceOf.h"
+#include "Codegen/Expression/Call/CompileIntrinsic.h"
+#include "Codegen/Expression/Call/CompileInvoke.h"
+#include "Codegen/Expression/Memory/CompileLoad.h"
+#include "Codegen/Expression/Math/CompileNumericCast.h"
+#include "Codegen/Expression/Memory/CompileStore.h"
+#include "Codegen/Expression/Math/CompileUnary.h"
 #include "Codegen/Metadata/ExceptionEmission.h"
 #include "Context/FunctionContext.h"
-#include "cangjie/CHIR/IR/Expression/Expression.h"
 #include "JitAssert.h"
+#include "cangjie/CHIR/IR/Expression/Expression.h"
 
 void CompileBlock::Compile(FunctionContext* context, LoweredBlockID id, LoweredBlock& block) {
     auto& assembler = context->codegen.assembler;
@@ -53,6 +55,13 @@ void CompileBlock::CompileExpression(
         case CHIR::ExprKind::TRY_APPLY:
             CompileApply::Compile(context, &instruction);
             if (instruction.instruction->GetExprKind() == CHIR::ExprKind::TRY_APPLY) {
+                context->codegen.assembler.jmp(context->labels.blocks[block.successors.front()]);
+            }
+            break;
+        case CHIR::ExprKind::INVOKE:
+        case CHIR::ExprKind::TRY_INVOKE:
+            CompileInvoke::Compile(context, instruction);
+            if (instruction.instruction->GetExprKind() == CHIR::ExprKind::TRY_INVOKE) {
                 context->codegen.assembler.jmp(context->labels.blocks[block.successors.front()]);
             }
             break;

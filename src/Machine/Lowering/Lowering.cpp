@@ -124,10 +124,13 @@ CHIR::FuncType* GetFuncType(const CHIR::Function& function) {
 }
 } // namespace
 
-LoweredSignature LowerSignature::Run(const CHIR::Function& function) {
-    auto funcType = GetFuncType(function);
-    JIT_ASSERT(!funcType->IsCFunc());
-    auto returnType = funcType->GetReturnType();
+LoweredSignature LowerSignature::Run(const CHIR::Function& function) { return Run(*GetFuncType(function), &function); }
+
+LoweredSignature LowerSignature::RunVirtual(const CHIR::FuncType& methodType) { return Run(methodType, nullptr); }
+
+LoweredSignature LowerSignature::Run(const CHIR::FuncType& funcType, const CHIR::Function* function) {
+    JIT_ASSERT(!funcType.IsCFunc());
+    auto returnType = funcType.GetReturnType();
     const bool indirect = !returnType->IsVoid() && IsIndirectReturn(returnType, types);
     LoweredSignature result {
         .params = {},
@@ -146,11 +149,15 @@ LoweredSignature LowerSignature::Run(const CHIR::Function& function) {
     } else if (!returnType->IsVoid()) {
         result.directReturnType = ScalarType(returnType);
     }
-    const auto& parameters = function.GetParams();
-    const auto parameterTypes = funcType->GetParamTypes();
-    for (size_t i = 0; i < parameters.size(); ++i) {
-        AppendParameter(result.params, parameters[i], parameterTypes[i], i, types);
+    const auto parameterTypes = funcType.GetParamTypes();
+    const auto parameterCount = function ? function->GetParams().size() : parameterTypes.size();
+    for (size_t i = 0; i < parameterCount; ++i) {
+        AppendParameter(result.params, function ? function->GetParams()[i] : nullptr, parameterTypes[i], i, types);
     }
-    AppendTypeInfos(result.params, function);
+    if (function) {
+        AppendTypeInfos(result.params, *function);
+    } else {
+        result.params.push_back({LoweredParamKind::OUTER_TYPE_INFO, nullptr, nullptr, PointerType(), 0});
+    }
     return result;
 }

@@ -93,7 +93,10 @@ void WriteTypeInfo(NativeDataWriter& data, size_t at, const TypeInfo& record, Na
     if (parent) {
         data.Pointer(at + 64, data.Resolve(*parent));
     }
-    data.Pointer(at + 72, WriteInnerExtensions(data, record.innerExtensions, record.inheritedExtensionCount));
+    data.Pointer(
+        at + TYPE_INFO_INNER_EXTENSIONS_OFFSET,
+        WriteInnerExtensions(data, record.innerExtensions, record.inheritedExtensionCount)
+    );
     data.Pointer(at + 88, reflection);
 }
 
@@ -117,9 +120,9 @@ void WriteTypeTemplate(NativeDataWriter& data, size_t at, const TypeTemplate& re
 }
 
 // ExtensionData (40 bytes, aligned to 8): u32 type argument count at +0,
-// u8 concrete-interface flag at +4, u8 direct bit (0x80) at +5, u16 method
-// count at +6. The four u64 fields are target, interface type or resolver,
-// applicability callback, and pointer to the method entry array.
+// u8 concrete-interface flag at +4, u8 flags at +5, u16 method count at +6.
+// The four u64 fields are target, interface type or resolver, applicability
+// callback, and pointer to the table (methods followed by optional outer types).
 void WriteExtension(NativeDataWriter& data, size_t at, const ExtensionData& record)
 {
     if ((record.typeArgumentCount == 0) != std::holds_alternative<TypeRef>(record.target)) {
@@ -128,13 +131,31 @@ void WriteExtension(NativeDataWriter& data, size_t at, const ExtensionData& reco
     const auto* interfaceType = std::get_if<TypeRef>(&record.interfaceType);
     data.out.PatchLE(at, record.typeArgumentCount);
     data.out.PatchLE(at + 4, uint8_t(interfaceType != nullptr));
-    data.out.PatchLE(at + 5, uint8_t(record.direct ? 0x80 : 0));
+    if (!record.methodOuterTypes.empty() && record.methodOuterTypes.size() != record.methodSlots.size()) {
+        throw std::invalid_argument("native extension outer types disagree with method slots");
+    }
+    data.out.PatchLE(
+        at + 5,
+        uint8_t(
+            (record.direct ? 0x80 : 0) | (record.dispatchUpToDate ? 0x06 : 0) |
+            (!record.methodOuterTypes.empty() ? 0x01 : 0)
+        )
+    );
     data.out.PatchLE(at + 6, NativeCount<uint16_t>(record.methodSlots.size()));
     data.Pointer(at + 8, data.Resolve(record.target));
     data.Pointer(at + 16, interfaceType ? data.Resolve(*interfaceType) :
         NativeDataWriter::CheckedExternal(std::get<CodeAddress>(record.interfaceType)));
     data.out.PatchLE(at + 24, uint64_t(record.applicabilityCheck.value_or(0)));
-    data.Pointer(at + 32, data.PointerArray(record.methodSlots, [](CodeAddress entry) { return NativeAddress{entry}; }));
+    if (!record.methodSlots.empty()) {
+        const auto table = data.Reserve((record.methodSlots.size() + record.methodOuterTypes.size()) * 8, 8);
+        for (size_t i = 0; i < record.methodSlots.size(); ++i) {
+            data.Pointer(table + i * 8, NativeAddress{record.methodSlots[i]});
+        }
+        for (size_t i = 0; i < record.methodOuterTypes.size(); ++i) {
+            data.Pointer(table + (record.methodSlots.size() + i) * 8, data.Resolve(record.methodOuterTypes[i]));
+        }
+        data.Pointer(at + EXTENSION_FUNCTION_TABLE_OFFSET, LocalAddress(table));
+    }
 }
 
 // TypeExt (32-byte reservation, aligned to 16): owner pointer at +0, u16

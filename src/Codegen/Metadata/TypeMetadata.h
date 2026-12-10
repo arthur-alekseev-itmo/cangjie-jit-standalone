@@ -9,6 +9,9 @@
 
 namespace JitMetadata {
 
+inline constexpr int32_t TYPE_INFO_INNER_EXTENSIONS_OFFSET = 72;
+inline constexpr int32_t EXTENSION_FUNCTION_TABLE_OFFSET = 32;
+
 struct GcLayout {
     // Byte offsets from the start of the payload, excluding the object header.
     // For arrays this describes one element.
@@ -116,7 +119,9 @@ struct ExtensionData {
     uint32_t typeArgumentCount; // Zero for a concrete target.
     bool direct;
     std::optional<CodeAddress> applicabilityCheck;
-    std::vector<CodeAddress> methodSlots; // Interface slot order.
+    std::vector<CodeAddress> methodSlots;
+    std::vector<TypeRef> methodOuterTypes;
+    bool dispatchUpToDate = false;
 };
 
 struct TypeExt {
