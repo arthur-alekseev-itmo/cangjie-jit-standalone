@@ -52,10 +52,8 @@ TypeLayout TypeRegistry::CalculateClassLikeLayout(const CHIR::CustomType& type, 
     return result;
 }
 
-TypeLayout TypeRegistry::CalculateTupleLayout(const CHIR::Type* type) {
-    const auto tupleTy = static_cast<const CHIR::TupleType*>(type);
+TypeLayout TypeRegistry::CalculateTupleLayout(const std::vector<CHIR::Type*>& members) {
     TypeLayout result;
-    const auto members = tupleTy->GetElementTypes();
     for (size_t i = 0; i < members.size(); ++i) {
         const auto& member = Get(members[i]);
         if (!member.size || !member.alignment) {
@@ -106,13 +104,20 @@ TypeLayout TypeRegistry::GetImpl(const CHIR::Type* type) {
     if (type->IsGeneric()) {
         return TypeLayout {.size = std::nullopt, .alignment = std::nullopt};
     }
-    JIT_ASSERT(!type->IsEnum());
+    if (type->IsEnum()) {
+        const auto& option = static_cast<const CHIR::EnumType&>(*type);
+        JIT_CHECKED(option.IsOption());
+        auto members = option.GetGenericArgs();
+        JIT_CHECKED(members.size() == 1 && TypeUtils::AsClassType(members.front()));
+        members.insert(members.begin(), CHIR::GetFieldOfType(const_cast<CHIR::EnumType&>(option), 0, builder));
+        return CalculateTupleLayout(members);
+    }
     if (type->IsUnit() || type->IsNothing() || type->IsVoid()) {
         return TypeLayout();
     }
 
     if (type->IsTuple()) {
-        return CalculateTupleLayout(type);
+        return CalculateTupleLayout(static_cast<const CHIR::TupleType*>(type)->GetElementTypes());
     }
 
     if (type->IsStruct()) {

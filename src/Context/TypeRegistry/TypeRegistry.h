@@ -16,7 +16,7 @@ public:
     FieldLayout ResolveField(const CHIR::Type* type, const std::vector<std::string>& path);
 
 private:
-    TypeLayout CalculateTupleLayout(const CHIR::Type* tupleTy);
+    TypeLayout CalculateTupleLayout(const std::vector<CHIR::Type*>& members);
     TypeLayout CalculateClassLikeLayout(const CHIR::CustomType& type, const std::vector<CHIR::Type*>& members);
     const TypeLayout& GetFieldLayout(const CHIR::Type* type);
     TypeLayout GetImpl(const CHIR::Type* type);

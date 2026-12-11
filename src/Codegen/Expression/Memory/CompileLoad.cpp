@@ -9,14 +9,13 @@
 void CompileLoad::Compile(FunctionContext* context, LoweredInstruction* instruction) {
     auto& load = static_cast<CHIR::Load&>(*instruction->instruction);
     const auto* type = TypeUtils::StripRef(load.GetLocation()->GetType());
-    if (type->IsStruct()) {
+    if (type->IsStruct() || type->IsEnum()) {
         const auto& layout = context->global->types.Get(type);
         JIT_ASSERT(layout.size && instruction->defs.size() == 1);
         if (!layout.referenceOffsets.empty()) {
             const auto* address = load.GetLocation();
-            const auto localVar = static_cast<const CHIR::LocalVar*>(address);
-            const auto isAllocate = localVar->GetExpr()->GetExprKind() == CHIR::ExprKind::ALLOCATE;
-            JIT_ASSERT(address->IsLocalVar() && isAllocate);
+            JIT_ASSERT(address->IsLocalVar() &&
+                static_cast<const CHIR::LocalVar*>(address)->GetExpr()->GetExprKind() == CHIR::ExprKind::ALLOCATE);
         }
         auto& placement = context->placement;
         const auto result = context->numeration->GetBodyId(instruction->defs.front());

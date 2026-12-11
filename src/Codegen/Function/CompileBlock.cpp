@@ -17,6 +17,7 @@
 #include "Codegen/Expression/Memory/CompileLoad.h"
 #include "Codegen/Expression/Math/CompileNumericCast.h"
 #include "Codegen/Expression/Memory/CompileStore.h"
+#include "Codegen/Expression/Memory/CompileTuple.h"
 #include "Codegen/Expression/Math/CompileUnary.h"
 #include "Codegen/Metadata/ExceptionEmission.h"
 #include "Context/FunctionContext.h"
@@ -94,6 +95,9 @@ void CompileBlock::CompileExpression(
             break;
         case CHIR::ExprKind::BRANCH:
             CompileBranch::Compile(context, instruction, block);
+            break;
+        case CHIR::ExprKind::TUPLE:
+            CompileTuple::Compile(context, instruction);
             break;
         case CHIR::ExprKind::CONSTANT:
             CompileConstant::Compile(context, &instruction);

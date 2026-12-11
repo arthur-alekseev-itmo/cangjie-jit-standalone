@@ -28,6 +28,24 @@ void EmitStore(
     MemoryUtils::Store(context, from, to, width, GPRegisterType::R11, GPRegisterType::R10);
 }
 
+void EmitAggregateStore(FunctionContext* context, const CHIR::Store& store, const CHIR::Type* type) {
+    const auto* from = store.GetValue();
+    const auto* to = store.GetLocation();
+    const auto& layout = context->global->types.Get(type);
+    const bool isValue = from->IsParameter() || from->IsLocalVar();
+    const bool isAllocation = to->IsLocalVar() &&
+        static_cast<const CHIR::LocalVar*>(to)->GetExpr()->GetExprKind() == CHIR::ExprKind::ALLOCATE;
+    JIT_ASSERT(layout.size && from->GetType() == type && isValue && isAllocation);
+    auto& placement = context->placement;
+    MemoryUtils::CopyToAddress(
+        context,
+        placement.GetLocation(from),
+        placement.GetLocation(to),
+        *layout.size,
+        from->IsParameter()
+    );
+}
+
 } // namespace
 
 void CompileStore::Compile(FunctionContext* context, LoweredInstruction* instruction) {
@@ -40,22 +58,8 @@ void CompileStore::Compile(FunctionContext* context, LoweredInstruction* instruc
 
     auto& store = static_cast<CHIR::Store&>(*instruction->instruction);
     const auto* type = TypeUtils::StripRef(store.GetLocation()->GetType());
-    if (type->IsStruct()) {
-        const auto* from = store.GetValue();
-        const auto* to = store.GetLocation();
-        const auto& layout = context->global->types.Get(type);
-        JIT_ASSERT(
-            layout.size && from->GetType() == type && (from->IsParameter() || from->IsLocalVar()) && to->IsLocalVar() &&
-            static_cast<const CHIR::LocalVar*>(to)->GetExpr()->GetExprKind() == CHIR::ExprKind::ALLOCATE
-        );
-        auto& placement = context->placement;
-        MemoryUtils::CopyToAddress(
-            context,
-            placement.GetLocation(from),
-            placement.GetLocation(to),
-            *layout.size,
-            from->IsParameter()
-        );
+    if (type->IsStruct() || type->IsEnum()) {
+        EmitAggregateStore(context, store, type);
         return;
     }
     EmitStore(context, store, store.GetValue(), MemoryUtils::ResolveAccess(context, *store.GetLocation()));

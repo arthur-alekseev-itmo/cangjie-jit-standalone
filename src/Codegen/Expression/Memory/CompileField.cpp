@@ -14,7 +14,9 @@ FieldOperand ResolveField(TypeRegistry& types, const CHIR::Expression& expressio
     if (expression.GetExprKind() == CHIR::ExprKind::FIELD) {
         const auto& field = static_cast<const CHIR::Field&>(expression);
         auto* base = field.GetBase();
-        JIT_ASSERT((base->IsLocalVar() || base->IsParameter()) && base->GetType()->IsStruct());
+        const auto* type = base->GetType();
+        JIT_ASSERT(base->IsLocalVar() || base->IsParameter());
+        JIT_ASSERT(type->IsStruct() || type->IsTuple() || type->IsEnum());
         return {base, types.ResolveField(base->GetType(), field.GetPath())};
     }
     const auto& field = static_cast<const CHIR::FieldByName&>(expression);

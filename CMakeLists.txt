@@ -78,6 +78,7 @@ add_library(CompilerFrontend
     src/Codegen/Expression/Call/CompileInvoke.cpp
     src/Codegen/Expression/Math/CompileNumericCast.cpp
     src/Codegen/Expression/Memory/CompileStore.cpp
+    src/Codegen/Expression/Memory/CompileTuple.cpp
     src/Codegen/Expression/Math/CompileUnary.cpp
     src/Codegen/Function/CompileBlock.cpp
     src/Codegen/Function/CompileFunction.cpp
