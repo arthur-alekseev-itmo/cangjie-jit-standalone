@@ -13,16 +13,16 @@
 
 namespace {
 
-bool SupportsClassField(const CHIR::Type* member) {
+bool SupportsClassField(const CHIR::Type* member, CHIR::CHIRBuilder& builder) {
     if (member->IsPrimitive()) {
         return true;
     }
     const auto* type = TypeUtils::AsClassType(member);
-    if (!type || member->IsLocalRegion() || type->IsLocalRegion() || type->IsAutoEnv()) {
+    if (!type || member->IsLocalRegion(builder) || type->IsLocalRegion(builder) || type->IsAutoEnv()) {
         return false;
     }
     const auto* definition = type->GetClassDef();
-    return definition->IsClass() && !definition->IsGenericDef() && !definition->GetGenericDecl();
+    return !definition->IsGenericDef() && !definition->GetGenericDecl();
 }
 
 } // namespace
@@ -93,7 +93,9 @@ const TypeLayout& TypeRegistry::GetClassPayload(const CHIR::ClassType& type) {
     }
 
     const auto members = const_cast<CHIR::ClassType&>(type).GetInstantiatedMemberTys(builder);
-    const bool hasSupportedFields = std::all_of(members.begin(), members.end(), SupportsClassField);
+    const bool hasSupportedFields = std::all_of(members.begin(), members.end(), [this](const CHIR::Type* member) {
+        return SupportsClassField(member, builder);
+    });
     auto layout = hasSupportedFields
         ? CalculateClassLikeLayout(type, members)
         : TypeLayout{.size = std::nullopt, .alignment = std::nullopt};

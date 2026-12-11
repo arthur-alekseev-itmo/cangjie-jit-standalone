@@ -11,7 +11,49 @@ namespace x86 = asmjit::x86;
 constexpr auto refWidth = OperandWidth::QWORD;
 constexpr auto scratch = GPRegisterType::R11;
 
+std::size_t EmitPreparedCall(asmjit::x86::Assembler& assembler, void* target) {
+    assembler.mov(x86::r11, reinterpret_cast<uintptr_t>(target));
+    const auto callOffset = assembler.offset();
+    assembler.call(x86::r11);
+    return callOffset;
+}
+
 } // namespace
+
+void RuntimeCalls::EmitGetMethodTable(
+    asmjit::x86::Assembler& assembler,
+    const CangjieRuntimeBindings& bindings,
+    const x86::Gp& receiverType,
+    uintptr_t interfaceType
+) {
+    assembler.mov(x86::rdi, receiverType);
+    assembler.mov(x86::rsi, interfaceType);
+    EmitPreparedCall(assembler, bindings.GetMethodTable());
+}
+
+void RuntimeCalls::EmitGetMethodOuterTypeInfo(
+    asmjit::x86::Assembler& assembler,
+    const CangjieRuntimeBindings& bindings,
+    const x86::Mem& receiverType,
+    uintptr_t interfaceType,
+    int32_t slot
+) {
+    assembler.mov(x86::rdi, receiverType);
+    assembler.mov(x86::rsi, interfaceType);
+    assembler.mov(x86::edx, slot);
+    EmitPreparedCall(assembler, bindings.GetMethodOuterTypeInfo());
+}
+
+std::size_t RuntimeCalls::EmitNewObjectCall(
+    asmjit::x86::Assembler& assembler,
+    const CangjieRuntimeBindings& bindings,
+    const void* typeInfo,
+    uint32_t size
+) {
+    assembler.mov(x86::rdi, reinterpret_cast<uintptr_t>(typeInfo));
+    assembler.mov(x86::esi, size);
+    return EmitPreparedCall(assembler, bindings.GetNewObject());
+}
 
 void RuntimeCalls::EmitTrackedCall(
     FunctionContext& context,
@@ -19,7 +61,7 @@ void RuntimeCalls::EmitTrackedCall(
     void* target,
     const Cangjie::CHIR::Block* handler
 ) {
-    const auto callOffset = EmitCall(context.codegen.assembler, target);
+    const auto callOffset = EmitPreparedCall(context.codegen.assembler, target);
     ExceptionEmission::RecordCall(context, callOffset, handler);
     SafepointRecorder::Record(&context, &expression);
 }

@@ -17,13 +17,20 @@ struct MemoryAddress;
 
 namespace RuntimeCalls {
 
-inline std::size_t EmitCall(asmjit::x86::Assembler& assembler, void* target) {
-    namespace x86 = asmjit::x86;
-    assembler.mov(x86::r11, reinterpret_cast<uintptr_t>(target));
-    const auto callOffset = assembler.offset();
-    assembler.call(x86::r11);
-    return callOffset;
-}
+void EmitGetMethodTable(
+    asmjit::x86::Assembler& assembler,
+    const CangjieRuntimeBindings& bindings,
+    const asmjit::x86::Gp& receiverType,
+    uintptr_t interfaceType
+);
+
+void EmitGetMethodOuterTypeInfo(
+    asmjit::x86::Assembler& assembler,
+    const CangjieRuntimeBindings& bindings,
+    const asmjit::x86::Mem& receiverType,
+    uintptr_t interfaceType,
+    int32_t slot
+);
 
 void EmitTrackedCall(
     FunctionContext& context,
@@ -59,16 +66,11 @@ inline void EmitStackGrowCall(
     assembler.call(x86::r11);
 }
 
-inline std::size_t EmitNewObjectCall(
+std::size_t EmitNewObjectCall(
     asmjit::x86::Assembler& assembler,
     const CangjieRuntimeBindings& bindings,
     const void* typeInfo,
     uint32_t size
-) {
-    namespace x86 = asmjit::x86;
-    assembler.mov(x86::rdi, reinterpret_cast<uintptr_t>(typeInfo));
-    assembler.mov(x86::esi, size);
-    return EmitCall(assembler, bindings.GetNewObject());
-}
+);
 
 } // namespace RuntimeCalls

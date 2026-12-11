@@ -11,7 +11,7 @@ namespace {
 void CompileStringLiteral(FunctionContext& context, const CHIR::Constant& constant, const Location& to) {
     const auto* type = constant.GetResult()->GetType();
     JIT_ASSERT(type->IsStruct());
-    if (type->IsLocalRegion()) {
+    if (type->IsLocalRegion(context.global->types.GetBuilder())) {
         JIT_FAIL("local-region string literals are not supported");
     }
 

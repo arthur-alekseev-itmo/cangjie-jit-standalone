@@ -268,7 +268,8 @@ std::optional<MemoryAccess> MemoryUtils::ResolveFieldAccess(
     const auto& field = payload.fields[path.front()];
     const auto& layout = types.Get(field.type);
     const bool isManaged = !layout.referenceOffsets.empty();
-    if (isManaged && (type->IsGenericRelated() || type->IsLocalRegion() || type->IsAutoEnv())) {
+    if (isManaged &&
+        (type->IsGenericRelated() || type->IsLocalRegion(types.GetBuilder()) || type->IsAutoEnv())) {
         JIT_FAIL("managed field access requires an ordinary heap object");
     }
     constexpr auto maxOffset = static_cast<size_t>(std::numeric_limits<int32_t>::max());
