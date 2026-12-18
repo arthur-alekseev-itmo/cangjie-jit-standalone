@@ -13,7 +13,6 @@ public:
     const TypeLayout& GetClassPayload(const CHIR::ClassType& type);
 
     FieldLayout ResolveField(const CHIR::Type* type, const std::vector<uint64_t>& path);
-    FieldLayout ResolveField(const CHIR::Type* type, const std::vector<std::string>& path);
 
 private:
     TypeLayout CalculateTupleLayout(const std::vector<CHIR::Type*>& members);

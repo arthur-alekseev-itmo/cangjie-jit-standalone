@@ -1,7 +1,18 @@
 #include "Codegen/Metadata/ModuleMetadata.h"
 #include "Codegen/Metadata/NativeEncoding.h"
 
+#include <cstring>
+
 namespace JitMetadata {
+
+void NativeModuleMetadata::SetFieldType(size_t typeIndex, size_t fieldIndex, uintptr_t fieldType)
+{
+    uintptr_t fieldTypes;
+    const auto address = types.at(typeIndex) + TYPE_INFO_FIELD_TYPES_OFFSET;
+    std::memcpy(&fieldTypes, reinterpret_cast<const void*>(address), sizeof(fieldTypes));
+    const auto slot = fieldTypes + fieldIndex * sizeof(fieldType);
+    std::memcpy(reinterpret_cast<void*>(slot), &fieldType, sizeof(fieldType));
+}
 
 // Native module metadata is not a single wire record. Its data buffer begins
 // with aligned arrays of TypeInfo, TypeTemplate, and ExtensionData records,

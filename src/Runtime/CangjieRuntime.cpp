@@ -108,7 +108,8 @@ bool ResolveClassFields(
     candidate.fields.reserve(candidate.payload.fields.size());
     for (const auto& field : candidate.payload.fields) {
         const auto offset = static_cast<uint32_t>(field.offset);
-        const auto* classType = TypeUtils::AsClassType(field.type);
+        const auto* classType = field.type->IsEnum() ? TypeUtils::ClassOptionPayload(field.type)
+                                                     : TypeUtils::AsClassType(field.type);
         const auto local = classType ? localIndices.find(classType->GetClassDef()) : localIndices.end();
         if (local == localIndices.end()) {
             const auto nativeType = ResolveNativeType(packages, classType ? *classType : *field.type);
@@ -126,6 +127,42 @@ bool ResolveClassFields(
         candidate.fields.push_back({JitMetadata::LocalTypeIndex{static_cast<uint32_t>(index)}, offset});
     }
     return true;
+}
+
+void ResolveOptionFieldTypes(
+    JitMetadata::NativeModuleMetadata& metadata,
+    const std::vector<ClassCandidate>& candidates,
+    const JitMetadata::ModuleMetadata& module,
+    const CangjieRuntimeBindings& bindings
+) {
+    MapleRuntime::TypeTemplate* optionTemplate = nullptr;
+    for (const auto& candidate : candidates) {
+        if (!candidate.index) {
+            continue;
+        }
+        for (size_t i = 0; i < candidate.payload.fields.size(); ++i) {
+            if (!TypeUtils::ClassOptionPayload(candidate.payload.fields[i].type)) {
+                continue;
+            }
+            if (!optionTemplate) {
+                char name[] = "std.core.Option";
+                optionTemplate = bindings.GetTypeTemplate()(name);
+                if (!optionTemplate) {
+                    throw std::runtime_error("Cangjie TypeTemplate not found: std.core:Option");
+                }
+            }
+            const auto& ref = module.types[*candidate.index].fields[i].type;
+            const auto* local = std::get_if<JitMetadata::LocalTypeIndex>(&ref);
+            const auto address = local ? metadata.types.at(local->index)
+                                       : std::get<JitMetadata::RuntimeTypeAddress>(ref).address;
+            auto* payload = reinterpret_cast<MapleRuntime::TypeInfo*>(address);
+            auto* option = bindings.GetCreateTypeInfo()(optionTemplate, 1, &payload);
+            if (!option) {
+                throw std::runtime_error("Cangjie TypeInfo creation failed: std.core:Option");
+            }
+            metadata.SetFieldType(*candidate.index, i, reinterpret_cast<uintptr_t>(option));
+        }
+    }
 }
 
 void CollectInterfaces(const CHIR::ClassDef& definition, std::vector<const CHIR::ClassType*>& interfaces) {
@@ -397,6 +434,7 @@ void CangjieRuntime::PublishClasses(
         }
     }
     localClassMetadata = module.Serialize(IsStackGrowthEnabled());
+    ResolveOptionFieldTypes(localClassMetadata, candidates, module, *bindings);
     for (const auto address : localClassMetadata.types) {
         bindings->GetTypeUUID()(reinterpret_cast<MapleRuntime::TypeInfo*>(address));
     }

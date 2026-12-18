@@ -19,8 +19,14 @@ void EmitStore(
     }
     const auto& [to, width] = access->memory;
     const auto& source = context->global->types.Get(value->GetType());
-    JIT_ASSERT(source.size && *source.size == (size_t{1} << static_cast<unsigned>(width)));
     const auto& from = context->placement.GetLocation(value);
+    if (TypeUtils::ClassOptionPayload(value->GetType())) {
+        JIT_ASSERT(access->isManaged && width == OperandWidth::QWORD && source.size);
+        const auto payload = MemoryUtils::FrameField(from, *source.size, source.fields[1].offset, sizeof(uintptr_t));
+        RuntimeCalls::EmitWriteRefField(*context, expression, payload, to);
+        return;
+    }
+    JIT_ASSERT(source.size && *source.size == (size_t{1} << static_cast<unsigned>(width)));
     if (access->isManaged) {
         RuntimeCalls::EmitWriteRefField(*context, expression, from, to);
         return;
@@ -58,6 +64,11 @@ void CompileStore::Compile(FunctionContext* context, LoweredInstruction* instruc
 
     auto& store = static_cast<CHIR::Store&>(*instruction->instruction);
     const auto* type = TypeUtils::StripRef(store.GetLocation()->GetType());
+    if (const auto* field = GetRematerializedFieldAddress(*store.GetLocation())) {
+        const auto access = MemoryUtils::ResolveFieldAccess(context, *field->GetBase(), field->GetPath());
+        EmitStore(context, store, store.GetValue(), access);
+        return;
+    }
     if (type->IsStruct() || type->IsEnum()) {
         EmitAggregateStore(context, store, type);
         return;

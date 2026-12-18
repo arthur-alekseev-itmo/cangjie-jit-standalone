@@ -24,6 +24,19 @@ const CHIR::ClassType* TypeUtils::AsClassType(const CHIR::Type* type) noexcept {
     return base->IsClass() ? static_cast<const CHIR::ClassType*>(base) : nullptr;
 }
 
+const CHIR::ClassType* TypeUtils::ClassOptionPayload(const CHIR::Type* type) {
+    if (!type->IsEnum()) {
+        return nullptr;
+    }
+    const auto& option = static_cast<const CHIR::EnumType&>(*type);
+    if (!option.IsOption()) {
+        return nullptr;
+    }
+    const auto args = option.GetGenericArgs();
+    JIT_ASSERT(args.size() == 1);
+    return AsClassType(args.front());
+}
+
 size_t TypeUtils::IntegerWidth(const CHIR::Type* type) noexcept {
     using T = CHIR::Type;
     switch (type->GetTypeKind()) {

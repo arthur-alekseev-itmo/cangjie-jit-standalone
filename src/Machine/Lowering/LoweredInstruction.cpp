@@ -72,8 +72,12 @@ std::vector<Location> CallClobbers() {
     return clobbers;
 }
 
+bool IsManagedFieldType(const CHIR::Type* type) {
+    return TypeUtils::AsClassType(type) || TypeUtils::ClassOptionPayload(type);
+}
+
 bool IsManagedFieldAddress(const CHIR::Value& address) {
-    return GetRematerializedFieldAddress(address) && TypeUtils::AsClassType(TypeUtils::StripRef(address.GetType()));
+    return GetRematerializedFieldAddress(address) && IsManagedFieldType(TypeUtils::StripRef(address.GetType()));
 }
 
 std::vector<Location> MemoryClobbers(bool managedField) {
@@ -105,11 +109,6 @@ std::vector<Location> GetInstructionClobbers(const CHIR::Expression& instruction
     }
 }
 
-struct GroupExit {
-    std::vector<LoweredBlockID> successors;
-    CHIR::Value* condition = nullptr;
-};
-
 class BodyLowering {
 public:
     LoweredFunctionBody Run(const CHIR::Function& function, bool indirect_return);
@@ -119,16 +118,13 @@ private:
     void CollectBlocks(const CHIR::BlockGroup& body, const CHIR::Value* return_buffer);
     LoweredBlockID Entry(const CHIR::BlockGroup* group) const;
     void Connect(LoweredBlockID from, LoweredBlockID to);
-    void ConnectLoop(LoweredBlockID id, CHIR::ForIn& loop);
     void ConnectSuccessors();
     void AddUse(LoweredInstruction& instruction, const CHIR::Value* value);
-    void LowerInstructionInputs(LoweredBlockID id, LoweredInstruction& instruction, const CHIR::Value* return_value);
+    void LowerInstructionInputs(LoweredInstruction& instruction, const CHIR::Value* return_value);
 
     LoweredFunctionBody lowered{};
     std::unordered_map<const CHIR::Value*, LowValID> value_ids;
     std::unordered_map<const CHIR::Block*, LoweredBlockID> entries;
-    std::vector<const CHIR::Block*> source_blocks;
-    std::unordered_map<const CHIR::BlockGroup*, GroupExit> group_exits;
 };
 
 LowValID BodyLowering::Number(const CHIR::Value* value) {
@@ -139,7 +135,6 @@ LowValID BodyLowering::Number(const CHIR::Value* value) {
 }
 
 void BodyLowering::CollectBlocks(const CHIR::BlockGroup& body, const CHIR::Value* return_buffer) {
-    // Split around structured loops so their continuation has its own block.
     auto pending = body.GetBlocks();
     for (size_t i = 0; i < pending.size(); ++i) {
         auto* block = pending[i];
@@ -147,14 +142,13 @@ void BodyLowering::CollectBlocks(const CHIR::BlockGroup& body, const CHIR::Value
             continue;
         }
         entries.emplace(block, lowered.blocks.size());
-        source_blocks.push_back(block);
         lowered.blocks.emplace_back();
         if (block->IsLandingPadBlock()) {
             lowered.blocks.back().landingPad = block;
         }
         const auto expressions = block->GetExpressions();
-        for (size_t j = 0; j < expressions.size(); ++j) {
-            auto* expression = expressions[j];
+        for (auto* expression : expressions) {
+            JIT_ASSERT(!Is<CHIR::ForIn>(expression));
             if (expression->GetExprKind() == CHIR::ExprKind::GET_ELEMENT_REF) {
                 continue;
             }
@@ -176,11 +170,6 @@ void BodyLowering::CollectBlocks(const CHIR::BlockGroup& body, const CHIR::Value
                     pending.insert(pending.end(), nested.begin(), nested.end());
                 }
             }
-            if (Is<CHIR::ForIn>(expression)) {
-                JIT_CHECKED(j + 1 < expressions.size());
-                source_blocks.push_back(block);
-                lowered.blocks.emplace_back();
-            }
         }
     }
     lowered.entrypoint = Entry(&body);
@@ -198,27 +187,6 @@ void BodyLowering::Connect(LoweredBlockID from, LoweredBlockID to) {
     }
 }
 
-void BodyLowering::ConnectLoop(LoweredBlockID id, CHIR::ForIn& loop) {
-    const auto body_entry = Entry(loop.GetBody());
-    const auto latch_entry = Entry(loop.GetLatch());
-    const auto cond_entry = Entry(loop.GetCond());
-    const auto continuation = id + 1;
-    Connect(id, Entry(*loop.GetExecutionOrder().begin()));
-    if (Is<CHIR::ForInClosedRange>(&loop)) {
-        group_exits.emplace(loop.GetBody(), GroupExit{{cond_entry}});
-        group_exits.emplace(loop.GetCond(), GroupExit{{latch_entry, continuation}, loop.GetLoopCondVar()});
-        group_exits.emplace(loop.GetLatch(), GroupExit{{body_entry}});
-    } else if (Is<CHIR::ForInRange>(&loop)) {
-        group_exits.emplace(loop.GetCond(), GroupExit{{body_entry, continuation}, loop.GetLoopCondVar()});
-        group_exits.emplace(loop.GetBody(), GroupExit{{latch_entry}});
-        group_exits.emplace(loop.GetLatch(), GroupExit{{cond_entry}});
-    } else {
-        group_exits.emplace(loop.GetLatch(), GroupExit{{cond_entry}});
-        group_exits.emplace(loop.GetCond(), GroupExit{{body_entry}});
-        group_exits.emplace(loop.GetBody(), GroupExit{{latch_entry, continuation}, loop.GetLoopCondVar()});
-    }
-}
-
 void BodyLowering::ConnectSuccessors() {
     for (LoweredBlockID id = 0; id < lowered.blocks.size(); ++id) {
         auto& block = lowered.blocks[id];
@@ -226,10 +194,6 @@ void BodyLowering::ConnectSuccessors() {
             continue;
         }
         auto* last = block.instructions.back().instruction;
-        if (auto* loop = DynamicCast<CHIR::ForIn*>(last)) {
-            ConnectLoop(id, *loop);
-            continue;
-        }
         if (auto* exclave = DynamicCast<CHIR::Exclave*>(last)) {
             Connect(id, Entry(exclave->GetBody()));
             continue;
@@ -259,9 +223,9 @@ void BodyLowering::AddUse(LoweredInstruction& instruction, const CHIR::Value* va
     }
     if (const auto* field = GetRematerializedFieldAddress(*value)) {
         const auto* type = TypeUtils::StripRef(value->GetType());
-        const bool scalar = type->IsPrimitive() || TypeUtils::AsClassType(type);
-        if (!scalar || !UsesAsMemoryAddress(*instruction.instruction, value)) {
-            JIT_FAIL("field reference requires a primitive or class load or store");
+        const bool supported = type->IsPrimitive() || IsManagedFieldType(type);
+        if (!supported || !UsesAsMemoryAddress(*instruction.instruction, value)) {
+            JIT_FAIL("unsupported load or store through a field reference");
         }
         value = field->GetBase();
     }
@@ -271,7 +235,7 @@ void BodyLowering::AddUse(LoweredInstruction& instruction, const CHIR::Value* va
 }
 
 void BodyLowering::LowerInstructionInputs(
-    LoweredBlockID id, LoweredInstruction& instruction, const CHIR::Value* return_value) {
+    LoweredInstruction& instruction, const CHIR::Value* return_value) {
     auto* expression = instruction.instruction;
     for (size_t i = 0; i < expression->GetNumOfNonSuccessorOperands(); ++i) {
         AddUse(instruction, expression->GetOperand(i));
@@ -282,15 +246,7 @@ void BodyLowering::LowerInstructionInputs(
         }
     }
     if (expression->GetExprKind() == CHIR::ExprKind::EXIT) {
-        const auto* group = source_blocks[id]->GetParentBlockGroup();
-        if (auto it = group_exits.find(group); it != group_exits.end()) {
-            for (auto successor : it->second.successors) {
-                Connect(id, successor);
-            }
-            AddUse(instruction, it->second.condition);
-        } else {
-            AddUse(instruction, return_value);
-        }
+        AddUse(instruction, return_value);
     }
 }
 
@@ -301,9 +257,9 @@ LoweredFunctionBody BodyLowering::Run(const CHIR::Function& function, bool indir
     CollectBlocks(*function.GetBody(), indirect_return ? function.GetReturnValue() : nullptr);
     ConnectSuccessors();
     const auto* return_value = function.GetReturnValue();
-    for (LoweredBlockID id = 0; id < lowered.blocks.size(); ++id) {
-        for (auto& instruction : lowered.blocks[id].instructions) {
-            LowerInstructionInputs(id, instruction, return_value);
+    for (auto& block : lowered.blocks) {
+        for (auto& instruction : block.instructions) {
+            LowerInstructionInputs(instruction, return_value);
         }
     }
     return lowered;

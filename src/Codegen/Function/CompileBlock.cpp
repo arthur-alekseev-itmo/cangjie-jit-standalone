@@ -109,7 +109,6 @@ void CompileBlock::CompileExpression(
             CompileExit::Compile(context);
             break;
         case CHIR::ExprKind::FIELD:
-        case CHIR::ExprKind::FIELD_BY_NAME:
             CompileField::Compile(context, &instruction);
             break;
         case CHIR::ExprKind::GOTO:

@@ -86,7 +86,7 @@ void WriteTypeInfo(NativeDataWriter& data, size_t at, const TypeInfo& record, Na
     data.Pointer(at + 48, data.PointerArray(record.typeArguments, [&](const TypeRef& type) {
         return data.Resolve(type);
     }));
-    data.Pointer(at + 56, data.PointerArray(record.fields, [&](const FieldLayout& field) {
+    data.Pointer(at + TYPE_INFO_FIELD_TYPES_OFFSET, data.PointerArray(record.fields, [&](const FieldLayout& field) {
         return data.Resolve(field.type);
     }));
     const auto& parent = record.componentType ? record.componentType : record.superclass;

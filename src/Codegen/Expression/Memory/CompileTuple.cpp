@@ -15,7 +15,6 @@ void CompileTuple::Compile(FunctionContext* context, const LoweredInstruction& i
     JIT_CHECKED(layout.size);
     JIT_ASSERT(elements.size() == layout.fields.size() ||
         (result->GetType()->IsEnum() && elements.size() == 1 && layout.fields.size() == 2));
-    const auto frameIndex = destination.AsStack()->index;
     for (size_t i = 0; i < elements.size(); ++i) {
         const auto& field = layout.fields[i];
         const auto& fieldLayout = context->global->types.Get(field.type);
@@ -24,10 +23,10 @@ void CompileTuple::Compile(FunctionContext* context, const LoweredInstruction& i
         if (size == 0) {
             continue;
         }
-        const auto fieldIndex = frameIndex + *layout.size - field.offset - size;
+        const auto fieldLocation = MemoryUtils::FrameField(destination, *layout.size, field.offset, size);
         const auto width = SystemVCallingConvention::GetOperandWidth(size * 8);
         MemoryUtils::Move(
-            context, context->placement.GetLocation(elements[i]), Location::Stack(fieldIndex), width, GPRegisterType::R11
+            context, context->placement.GetLocation(elements[i]), fieldLocation, width, GPRegisterType::R11
         );
     }
     if (elements.size() != layout.fields.size()) {

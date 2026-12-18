@@ -17,7 +17,7 @@ bool SupportsClassField(const CHIR::Type* member, CHIR::CHIRBuilder& builder) {
     if (member->IsPrimitive()) {
         return true;
     }
-    const auto* type = TypeUtils::AsClassType(member);
+    const auto* type = member->IsEnum() ? TypeUtils::ClassOptionPayload(member) : TypeUtils::AsClassType(member);
     if (!type || member->IsLocalRegion(builder) || type->IsLocalRegion(builder) || type->IsAutoEnv()) {
         return false;
     }
@@ -32,7 +32,9 @@ TypeLayout TypeRegistry::CalculateClassLikeLayout(const CHIR::CustomType& type, 
     const auto declarations = type.GetCustomTypeDef()->GetAllInstanceVars();
     JIT_ASSERT(members.size() == declarations.size());
     for (size_t i = 0; i < members.size(); ++i) {
-        const auto& member = Get(members[i]);
+        const auto* fieldType = members[i];
+        const auto* optionPayload = type.IsClass() ? TypeUtils::ClassOptionPayload(fieldType) : nullptr;
+        const auto& member = Get(optionPayload ? optionPayload : fieldType);
         if (!member.size || !member.alignment) {
             return TypeLayout {.size = std::nullopt, .alignment = std::nullopt};
         }
@@ -168,21 +170,4 @@ FieldLayout TypeRegistry::ResolveField(const CHIR::Type* type, const std::vector
         .type = current,
         .offset = offset,
     };
-}
-
-
-FieldLayout TypeRegistry::ResolveField(const CHIR::Type* type, const std::vector<std::string>& path)
-{
-    const CHIR::Type* current = TypeUtils::StripRef(type);
-    std::vector<uint64_t> indices;
-    indices.reserve(path.size());
-    for (const auto& name : path) {
-        const auto& layout = GetFieldLayout(current);
-        JIT_ASSERT(layout.size.has_value());
-        const auto found = std::find_if(layout.fields.begin(), layout.fields.end(),
-            [&](const FieldLayout& field) { return field.name == name; });
-        indices.push_back(static_cast<uint64_t>(found - layout.fields.begin()));
-        current = found->type;
-    }
-    return ResolveField(type, indices);
 }

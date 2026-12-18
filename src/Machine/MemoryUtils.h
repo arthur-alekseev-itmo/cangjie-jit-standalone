@@ -63,6 +63,8 @@ public:
 
     static int32_t FrameDisplacement(const Location& location, size_t size, size_t offset = 0);
 
+    static Location FrameField(const Location& frame, size_t frameSize, size_t fieldOffset, size_t fieldSize);
+
     static void CopyFromAddress(FunctionContext* context, const Location& address, const Location& to, size_t size);
 
     static void CopyToAddress(

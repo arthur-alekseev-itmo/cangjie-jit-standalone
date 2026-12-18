@@ -24,6 +24,8 @@ struct NativeModuleMetadata {
     NativeModuleMetadata(NativeModuleMetadata&&) noexcept = default;
     NativeModuleMetadata& operator=(NativeModuleMetadata&&) noexcept = default;
 
+    void SetFieldType(size_t typeIndex, size_t fieldIndex, uintptr_t fieldType);
+
     std::vector<NativeFunctionMetadata> functions;
     std::vector<uintptr_t> rootSlots;
     std::vector<uintptr_t> types;

@@ -1,6 +1,7 @@
 #include "FrontendBindings/CompilerFrontend.h"
 
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -99,6 +100,13 @@ std::vector<Cangjie::CHIR::Package*> CompilerFrontend::RunFrontend(const std::ve
     newState->diagnostics.SetErrorCountLimit(newState->invocation.globalOptions.errorCountLimit);
     newState->diagnostics.RegisterHandler(driver.driverOptions->diagFormat);
 
+    using Options = Cangjie::GlobalOptions;
+    const auto& options = newState->invocation.globalOptions;
+    if (options.outputMode == Options::OutputMode::CHIR ||
+        options.emitCHIRPhase == Options::CandidateEmitCHIRPhase::RAW) {
+        throw std::invalid_argument("Standalone JIT requires canonical CHIR; RAW CHIR output is not supported");
+    }
+
     if (Cangjie::NeedCreateIncrementalCompilerInstance(newState->invocation.globalOptions)) {
         newState->instance = std::make_unique<Cangjie::IncrementalCompilerInstance>(newState->invocation, newState->diagnostics);
     } else {
@@ -114,8 +122,8 @@ std::vector<Cangjie::CHIR::Package*> CompilerFrontend::RunFrontend(const std::ve
     state = std::move(newState);
 
     auto result = std::vector<Cangjie::CHIR::Package*>();
-    for (auto package : packages) {
-        result.emplace_back(package.second);
+    for (const auto& package : packages) {
+        result.push_back(package.second);
     }
     return result;
 }

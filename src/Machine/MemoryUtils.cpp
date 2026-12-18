@@ -266,7 +266,8 @@ std::optional<MemoryAccess> MemoryUtils::ResolveFieldAccess(
     }
     JIT_ASSERT(path.front() < payload.fields.size());
     const auto& field = payload.fields[path.front()];
-    const auto& layout = types.Get(field.type);
+    const auto* optionPayload = ::TypeUtils::ClassOptionPayload(field.type);
+    const auto& layout = types.Get(optionPayload ? optionPayload : field.type);
     const bool isManaged = !layout.referenceOffsets.empty();
     if (isManaged &&
         (type->IsGenericRelated() || type->IsLocalRegion(types.GetBuilder()) || type->IsAutoEnv())) {
@@ -285,6 +286,11 @@ int32_t MemoryUtils::FrameDisplacement(const Location& location, size_t size, si
     const auto remaining = size - offset;
     JIT_ASSERT(remaining <= max_displacement && slot->index <= max_displacement - remaining);
     return -static_cast<int32_t>(slot->index + remaining);
+}
+
+Location MemoryUtils::FrameField(const Location& frame, size_t frameSize, size_t fieldOffset, size_t fieldSize) {
+    JIT_ASSERT(fieldOffset <= frameSize && fieldSize <= frameSize - fieldOffset);
+    return Location::Stack(-FrameDisplacement(frame, frameSize, fieldOffset) - fieldSize);
 }
 
 void MemoryUtils::CopyFromAddress(FunctionContext* context, const Location& address, const Location& to, size_t size) {

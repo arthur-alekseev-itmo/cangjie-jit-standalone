@@ -9,6 +9,7 @@
 
 namespace JitMetadata {
 
+inline constexpr int32_t TYPE_INFO_FIELD_TYPES_OFFSET = 56;
 inline constexpr int32_t TYPE_INFO_INNER_EXTENSIONS_OFFSET = 72;
 inline constexpr int32_t EXTENSION_FUNCTION_TABLE_OFFSET = 32;
 
