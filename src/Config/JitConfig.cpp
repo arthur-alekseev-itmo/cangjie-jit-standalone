@@ -31,7 +31,7 @@ JitConfig JitConfig::Parse(int argc, char** argv) {
 }
 
 bool JitConfig::HandleArg(std::string_view arg) {
-    constexpr std::string_view runtimePathPrefix = "--jit-runtime-path=";
+    constexpr std::string_view runtimePrefix = "--jit-runtime-path=";
     if (arg == "--jit-stack-grow") {
         stackGrowEnabled = true;
     } else if (arg == "--jit-no-stack-grow") {
@@ -44,8 +44,8 @@ bool JitConfig::HandleArg(std::string_view arg) {
         log.runtimeLoggingEnabled = true;
     } else if (arg == "--jit-runtime-logging=OFF") {
         log.runtimeLoggingEnabled = false;
-    } else if (arg.size() > runtimePathPrefix.size() && arg.substr(0, runtimePathPrefix.size()) == runtimePathPrefix) {
-        runtimePath = arg.substr(runtimePathPrefix.size());
+    } else if (arg.size() > runtimePrefix.size() && arg.substr(0, runtimePrefix.size()) == runtimePrefix) {
+        runtimePath = arg.substr(runtimePrefix.size());
     } else {
         return false;
     }

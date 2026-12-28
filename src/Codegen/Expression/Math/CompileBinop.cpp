@@ -2,10 +2,13 @@
 
 #include "JitAssert.h"
 #include "Machine/CallingConvention.h"
+#include "Machine/CpuFeatures.h"
 #include "Machine/MemoryUtils.h"
 #include "Runtime/NativePackageLoader.h"
 #include "Utils/TypeUtils.h"
 #include "cangjie/CHIR/IR/Expression/Expression.h"
+
+#include <functional>
 
 namespace {
 using namespace asmjit::x86;
@@ -302,31 +305,42 @@ void CompileExp(FunctionContext* context, const CHIR::BinaryExpressionBase& expr
     MemoryUtils::Move(context, Scratch(GPRegisterType::RAX, width), result, width, RIGHT);
 }
 
-void CompileFloatBinop(FunctionContext* context, const CHIR::BinaryExpressionBase& expr, const Location& result) {
-    auto* lhs = expr.GetLHSOperand();
-    auto* rhs = expr.GetRHSOperand();
-    const bool single = lhs->GetType()->GetTypeKind() == CHIR::Type::TYPE_FLOAT32;
-    const auto width = single ? OperandWidth::DWORD : OperandWidth::QWORD;
-    const auto left = Location::SimdRegister(0, width);
-    const auto right = Location::SimdRegister(1, width);
-    auto& a = context->codegen.assembler;
-    MemoryUtils::Move(context, context->placement.GetLocation(lhs), left, width, RIGHT);
-    MemoryUtils::Move(context, context->placement.GetLocation(rhs), right, width, RIGHT);
-    const auto op = expr.GetOpKind();
-    if (expr.IsComparisonOperator()) {
-        JIT_CHECKED(!(single ? a.ucomiss(xmm0, xmm1) : a.ucomisd(xmm0, xmm1)));
-        EmitComparison(a, op, false);
-        // Unordered sets ZF, PF and CF. Only != should be true for NaN.
-        if (op == Kind::NOTEQUAL) {
-            JIT_CHECKED(!a.setp(r11b));
-            JIT_CHECKED(!a.or_(r10b, r11b));
-        } else if (op == Kind::EQUAL || op == Kind::LT || op == Kind::LE) {
-            JIT_CHECKED(!a.setnp(r11b));
-            JIT_CHECKED(!a.and_(r10b, r11b));
-        }
-        MemoryUtils::Move(context, Scratch(LEFT, OperandWidth::BYTE), result, OperandWidth::BYTE, RIGHT);
-        return;
+template<typename Operation>
+auto ApplyFloat16(_Float16 lhs, _Float16 rhs) {
+    return Operation{}(lhs, rhs);
+}
+
+asmjit::Imm Float16Helper(Kind op) {
+    switch (op) {
+        case Kind::ADD: return &ApplyFloat16<std::plus<>>;
+        case Kind::SUB: return &ApplyFloat16<std::minus<>>;
+        case Kind::MUL: return &ApplyFloat16<std::multiplies<>>;
+        case Kind::DIV: return &ApplyFloat16<std::divides<>>;
+        case Kind::EQUAL: return &ApplyFloat16<std::equal_to<>>;
+        case Kind::NOTEQUAL: return &ApplyFloat16<std::not_equal_to<>>;
+        case Kind::LT: return &ApplyFloat16<std::less<>>;
+        case Kind::LE: return &ApplyFloat16<std::less_equal<>>;
+        case Kind::GT: return &ApplyFloat16<std::greater<>>;
+        case Kind::GE: return &ApplyFloat16<std::greater_equal<>>;
+        default: JIT_FAIL("unsupported Float16 binary operator");
     }
+}
+
+// Unordered sets ZF, PF and CF. Only != should be true for NaN.
+void EmitFloatComparison(Assembler& a, Kind op, OperandWidth width) {
+    JIT_CHECKED(!(width == OperandWidth::QWORD ? a.ucomisd(xmm0, xmm1) : a.ucomiss(xmm0, xmm1)));
+    EmitComparison(a, op, false);
+    if (op == Kind::NOTEQUAL) {
+        JIT_CHECKED(!a.setp(r11b));
+        JIT_CHECKED(!a.or_(r10b, r11b));
+    } else if (op == Kind::EQUAL || op == Kind::LT || op == Kind::LE) {
+        JIT_CHECKED(!a.setnp(r11b));
+        JIT_CHECKED(!a.and_(r10b, r11b));
+    }
+}
+
+void EmitFloatArithmetic(Assembler& a, Kind op, OperandWidth width) {
+    const bool single = width != OperandWidth::QWORD;
     switch (op) {
         case Kind::ADD:
             JIT_CHECKED(!(single ? a.addss(xmm0, xmm1) : a.addsd(xmm0, xmm1)));
@@ -343,7 +357,55 @@ void CompileFloatBinop(FunctionContext* context, const CHIR::BinaryExpressionBas
         default:
             JIT_FAIL("unsupported floating-point binary operator");
     }
-    MemoryUtils::Move(context, left, result, width, RIGHT);
+}
+
+// PINSRW preserves the other lanes. Clear them before packed conversion so
+// unrelated bit patterns cannot trigger floating-point exceptions.
+void LoadFloatOperands(FunctionContext* context, const CHIR::BinaryExpressionBase& expr, OperandWidth width) {
+    auto& a = context->codegen.assembler;
+    if (width == OperandWidth::WORD) {
+        JIT_CHECKED(!a.pxor(xmm0, xmm0));
+        JIT_CHECKED(!a.pxor(xmm1, xmm1));
+    }
+    const auto& lhs = context->placement.GetLocation(expr.GetLHSOperand());
+    const auto& rhs = context->placement.GetLocation(expr.GetRHSOperand());
+    MemoryUtils::Move(context, lhs, Location::SimdRegister(0, width), width, RIGHT);
+    MemoryUtils::Move(context, rhs, Location::SimdRegister(1, width), width, RIGHT);
+}
+
+void EmitFloatBinop(Assembler& a, const CHIR::BinaryExpressionBase& expr, OperandWidth width) {
+    if (width == OperandWidth::WORD) {
+        JIT_CHECKED(!a.vcvtph2ps(xmm0, xmm0));
+        JIT_CHECKED(!a.vcvtph2ps(xmm1, xmm1));
+    }
+    if (expr.IsComparisonOperator()) {
+        EmitFloatComparison(a, expr.GetOpKind(), width);
+        return;
+    }
+    EmitFloatArithmetic(a, expr.GetOpKind(), width);
+    if (width == OperandWidth::WORD) {
+        JIT_CHECKED(!a.vcvtps2ph(xmm0, xmm0, 0));
+    }
+}
+
+void CompileFloatBinop(FunctionContext* context, const CHIR::BinaryExpressionBase& expr, const Location& result) {
+    const auto bits = TypeUtils::TypeWidth(expr.GetLHSOperand()->GetType());
+    const auto width = SystemVCallingConvention::GetOperandWidth(bits);
+    LoadFloatOperands(context, expr, width);
+    auto& a = context->codegen.assembler;
+    const bool useHelper = width == OperandWidth::WORD && !HasF16C();
+    if (useHelper) {
+        JIT_CHECKED(!a.mov(r11, Float16Helper(expr.GetOpKind())));
+        JIT_CHECKED(!a.call(r11));
+    } else {
+        EmitFloatBinop(a, expr, width);
+    }
+    if (expr.IsComparisonOperator()) {
+        const auto reg = useHelper ? GPRegisterType::RAX : LEFT;
+        MemoryUtils::Move(context, Scratch(reg, OperandWidth::BYTE), result, OperandWidth::BYTE, RIGHT);
+        return;
+    }
+    MemoryUtils::Move(context, Location::SimdRegister(0, width), result, width, RIGHT);
 }
 }  // namespace
 
@@ -367,7 +429,7 @@ void CompileBinop::Compile(FunctionContext* context, const LoweredInstruction& i
         CompileIntegerBinop(context, expr, result);
         return;
     }
-    if (TypeUtils::IsFloating(type)) {
+    if (TypeUtils::IsFloatingRepresentation(type)) {
         CompileFloatBinop(context, expr, result);
         return;
     }

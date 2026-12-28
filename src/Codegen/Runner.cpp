@@ -5,6 +5,7 @@
 #include "Context/TypeRegistry/TypeRegistry.h"
 #include "Types.h"
 #include "cangjie/CHIR/IR/Package.h"
+#include "cangjie/Utils/ProfileRecorder.h"
 #include "Function/CompileFunction.h"
 #include <cstdlib>
 #include <iostream>
@@ -16,11 +17,20 @@ Runner::Runner(const JitConfig& config)
           TypeRegistry(*config.builder), {}, asmjit::JitRuntime(), logger} {
 }
 
-int Runner::Run(std::vector<CHIR::Package*> packages) {
+int Runner::Run(const std::vector<CHIR::Package*>& packages) {
+    return ExecuteMain(PrepareEntrypoint(packages));
+}
+
+CodeAddress Runner::PrepareEntrypoint(const std::vector<CHIR::Package*>& packages) {
+    using Cangjie::Utils::ProfileRecorder;
+    ProfileRecorder codegen("Main Stage", "CodeGen");
     const auto entry = LocateEntrypoint(packages);
-    context.runtime.PublishClasses(packages, context);
-    const auto entryAddress = context.functions.Materialize(context, entry);
-    return ExecuteMain(entryAddress);
+    {
+        ProfileRecorder publication("JIT", "ClassPublication");
+        context.runtime.PublishClasses(packages, context);
+    }
+    ProfileRecorder entrypoint("JIT", "Entrypoint");
+    return context.functions.Materialize(context, entry);
 }
 
 int Runner::ExecuteMain(CodeAddress address) {
@@ -45,7 +55,7 @@ int Runner::ExecuteMain(CodeAddress address) {
     return mainResult;
 }
 
-CHIR::Function* Runner::LocateEntrypoint(std::vector<CHIR::Package*> packages) {
+CHIR::Function* Runner::LocateEntrypoint(const std::vector<CHIR::Package*>& packages) {
     for (auto& package : packages) {
         for (auto& fun : package->GetGlobalFunctions()) {
             if (fun->GetIdentifierWithoutPrefix() == USER_MAIN_MANGLED_NAME) {

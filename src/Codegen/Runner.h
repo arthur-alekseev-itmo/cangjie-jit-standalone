@@ -10,15 +10,15 @@ using namespace Cangjie;
 
 class Runner {
 public:
-    /// Create and confiure
     explicit Runner(const JitConfig& config);
 
     /// Find and run main
-    int Run(std::vector<CHIR::Package*> packages);
+    int Run(const std::vector<CHIR::Package*>& packages);
 
 private:
     StreamLogger logger;
     GlobalContext context;
-    CHIR::Function* LocateEntrypoint(std::vector<CHIR::Package*> packages);
+    CodeAddress PrepareEntrypoint(const std::vector<CHIR::Package*>& packages);
+    CHIR::Function* LocateEntrypoint(const std::vector<CHIR::Package*>& packages);
     int ExecuteMain(CodeAddress address);
 };

@@ -2,7 +2,9 @@
 
 #include "Codegen/Function/CompileFunction.h"
 #include "Codegen/Function/CompileFunctionStub.h"
+#include "Context/GlobalContext.h"
 #include "JitAssert.h"
+#include "cangjie/Utils/ProfileRecorder.h"
 
 FunctionEntry& FunctionRegistry::GetOrCreate(Cangjie::CHIR::Function* function) {
     return entries.try_emplace(function, function).first->second;
@@ -23,6 +25,8 @@ CodeAddress FunctionRegistry::Materialize(GlobalContext& context, Cangjie::CHIR:
 }
 
 CodeAddress FunctionRegistry::Resolve(GlobalContext& context, FunctionEntry& entry) {
+    Cangjie::Utils::ProfileRecorder codegen("Main Stage", "CodeGen");
+    Cangjie::Utils::ProfileRecorder lazy("JIT", "LazyCompilation");
     return Compile(context, entry);
 }
 

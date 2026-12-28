@@ -1,5 +1,6 @@
 #include "FrontendBindings/CompilerFrontend.h"
 
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -65,6 +66,11 @@ std::string GetExecutablePath(const Args& args, const Env& env){
 }
 
 std::vector<Cangjie::CHIR::Package*> CompilerFrontend::RunFrontend(const std::vector<std::string>& args) {
+    using Cangjie::Utils::ProfileRecorder;
+    if (std::find(args.begin(), args.end(), "--profile-compile-time") != args.end()) {
+        ProfileRecorder::Enable(true, ProfileRecorder::Type::TIMER);
+    }
+    ProfileRecorder frontend("JIT", "Frontend");
     state.reset();
 
     const auto environment = TranslateEnv();
@@ -83,10 +89,6 @@ std::vector<Cangjie::CHIR::Package*> CompilerFrontend::RunFrontend(const std::ve
     if (driver.driverOptions->showUsage || driver.driverOptions->printVersionOnly) {
         driver.ExecuteCompilation();
         return {};
-    }
-
-    if (driver.driverOptions->enableTimer) {
-        Cangjie::Utils::ProfileRecorder::Enable(true, Cangjie::Utils::ProfileRecorder::Type::TIMER);
     }
 
     if (!Cangjie::TempFileManager::Instance().Init(*driver.driverOptions, false)) {

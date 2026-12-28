@@ -1,6 +1,7 @@
 #include "LoweredInstruction.h"
 
 #include "JitAssert.h"
+#include "Machine/CpuFeatures.h"
 #include "Utils/TypeUtils.h"
 #include "cangjie/CHIR/IR/Expression/Terminator.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
@@ -25,35 +26,41 @@ Location GpClobber(GPRegisterType reg) {
 
 std::vector<Location> CallClobbers();
 
-std::vector<Location> BinopClobbers(const CHIR::Expression& instruction) {
-    const auto& binop = static_cast<const CHIR::BinaryExpressionBase&>(instruction);
-    if (binop.GetOpKind() == CHIR::BinaryExprKind::EXP) {
-        if (TypeUtils::IsFloating(binop.GetLHSOperand()->GetType())) {
-            return CallClobbers();
-        }
-        return {GpClobber(GPRegisterType::RAX), GpClobber(GPRegisterType::RDX),
-            GpClobber(GPRegisterType::R10), GpClobber(GPRegisterType::R11)};
-    }
-    if (!TypeUtils::IsFloating(binop.GetLHSOperand()->GetType())) {
-        using Kind = CHIR::BinaryExprKind;
-        switch (binop.GetOpKind()) {
-            case Kind::DIV:
-            case Kind::MOD:
-                return {GpClobber(GPRegisterType::RAX), GpClobber(GPRegisterType::RDX), GpClobber(GPRegisterType::R11)};
-            case Kind::LSHIFT:
-            case Kind::RSHIFT:
-                return {GpClobber(GPRegisterType::R10), GpClobber(GPRegisterType::RCX)};
-            default:
-                break;
-        }
-        return {GpClobber(GPRegisterType::R10), GpClobber(GPRegisterType::R11)};
+std::vector<Location> FloatBinopClobbers(const CHIR::BinaryExpressionBase& binop) {
+    const bool half = binop.GetLHSOperand()->GetType()->GetTypeKind() == CHIR::Type::TYPE_FLOAT16;
+    if (binop.GetOpKind() == CHIR::BinaryExprKind::EXP || (half && !HasF16C())) {
+        return CallClobbers();
     }
     const auto left = Location::SimdRegister(0, OperandWidth::QWORD);
     const auto right = Location::SimdRegister(1, OperandWidth::QWORD);
     if (binop.IsComparisonOperator()) {
         return {left, right, GpClobber(GPRegisterType::R10), GpClobber(GPRegisterType::R11)};
     }
+    if (half) {
+        return {left, right, GpClobber(GPRegisterType::R11)};
+    }
     return {left, right};
+}
+
+std::vector<Location> BinopClobbers(const CHIR::Expression& instruction) {
+    const auto& binop = static_cast<const CHIR::BinaryExpressionBase&>(instruction);
+    if (TypeUtils::IsFloatingRepresentation(binop.GetLHSOperand()->GetType())) {
+        return FloatBinopClobbers(binop);
+    }
+    using Kind = CHIR::BinaryExprKind;
+    switch (binop.GetOpKind()) {
+        case Kind::EXP:
+            return {GpClobber(GPRegisterType::RAX), GpClobber(GPRegisterType::RDX),
+                GpClobber(GPRegisterType::R10), GpClobber(GPRegisterType::R11)};
+        case Kind::DIV:
+        case Kind::MOD:
+            return {GpClobber(GPRegisterType::RAX), GpClobber(GPRegisterType::RDX), GpClobber(GPRegisterType::R11)};
+        case Kind::LSHIFT:
+        case Kind::RSHIFT:
+            return {GpClobber(GPRegisterType::R10), GpClobber(GPRegisterType::RCX)};
+        default:
+            return {GpClobber(GPRegisterType::R10), GpClobber(GPRegisterType::R11)};
+    }
 }
 
 bool IsClassAllocation(const CHIR::Expression& instruction) {
