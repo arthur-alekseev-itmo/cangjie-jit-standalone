@@ -27,8 +27,7 @@ constexpr uint32_t ENTRY_CHECK_ADJUSTED_SIZE = ENTRY_CHECK_FRAME_SIZE + 2 * size
 
 CodeAddress CompileFunction::Compile(GlobalContext* context, CHIR::Function* function) {
     const auto signature = LowerSignature(context->types).Run(*function);
-    // TODO: Calculate lowered values for calls that need Boxing
-    auto body = LowerBody(function, signature.indirectReturn);
+    auto body = LowerBody(*function, signature, context->types);
     auto numeration = ValueNumerator::Run(body, signature);
     auto liveness = LivenessAnalysis::Run(numeration, body);
     auto interference = InterferenceGraphBuilder::Run(numeration, liveness);

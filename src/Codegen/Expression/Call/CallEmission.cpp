@@ -6,41 +6,52 @@
 #include "JitAssert.h"
 #include "Machine/CallingConvention.h"
 #include "Machine/MemoryUtils.h"
-#include "Utils/TypeUtils.h"
 #include "cangjie/CHIR/IR/Expression/Expression.h"
+
+#include <utility>
 
 namespace {
 namespace x86 = asmjit::x86;
 constexpr auto SCRATCH = GPRegisterType::R11;
 
-bool IsSupportedIndirectReturn(const CHIR::Type* type) {
-    return type->IsUnit() || type->IsNothing() || type->IsStruct();
+MapleRuntime::TypeInfo* ResolveTypeInfo(CangjieRuntime& runtime, const TypeInfoArgument& argument) {
+    if (!argument.type) {
+        return nullptr;
+    }
+    if (argument.type->IsClass()) {
+        return runtime.ResolveClass(static_cast<const CHIR::ClassType&>(*argument.type));
+    }
+    return runtime.GetPackageLoader().ResolveType(argument.callee->GetPackageName(), *argument.type);
 }
 
-bool IsSupportedCallArgument(const LoweredParam& param, TypeRegistry& types) {
-    if (param.abiType.kind != LoweredParamTypeKind::POINTER) {
-        return true;
+void MoveArgument(
+    FunctionContext* context,
+    const LoweredArgument& argument,
+    const LoweredType& abiType,
+    const Location& to
+) {
+    if (const auto* address = std::get_if<FrameAddressArgument>(&argument)) {
+        const auto& from = context->placement.GetLocation(address->value);
+        MemoryUtils::MoveFrameAddress(context, from, to, address->size, SCRATCH);
+        return;
     }
-    if (TypeUtils::StripRef(param.type)->IsClass()) {
-        return true;
+    if (const auto* typeInfo = std::get_if<TypeInfoArgument>(&argument)) {
+        const auto info = reinterpret_cast<uintptr_t>(ResolveTypeInfo(context->global->runtime, *typeInfo));
+        MemoryUtils::MoveImmediate(context, info, to, OperandWidth::QWORD, SCRATCH);
+        return;
     }
-    const bool isConcreteStruct = param.type->IsStruct() && !param.type->IsGenericRelated();
-    return isConcreteStruct && types.Get(param.type).size.has_value();
+    const auto& from = context->placement.GetLocation(std::get<const CHIR::Value*>(argument));
+    const auto width = SystemVCallingConvention::GetOperandWidth(abiType.bitWidth);
+    MemoryUtils::Move(context, from, to, width, SCRATCH);
 }
 
-void ValidateSignature(TypeRegistry& types, const LoweredSignature& signature, size_t argument_count) {
-    JIT_ASSERT(!signature.indirectReturn || IsSupportedIndirectReturn(signature.returnType));
-    const size_t first_arg = signature.indirectReturn ? 1 : 0;
-    JIT_ASSERT(argument_count + first_arg <= signature.params.size());
-    for (size_t i = first_arg; i < first_arg + argument_count; ++i) {
-        const auto& param = signature.params[i];
-        JIT_CHECKED(param.kind == LoweredParamKind::ORIGINAL);
-        JIT_CHECKED(IsSupportedCallArgument(param, types));
+void MoveArguments(FunctionContext* context, const CallOperands& operands, const ArgPlacement& placement) {
+    const size_t first = operands.signature.indirectReturn ? 1 : 0;
+    for (size_t i = 0; i < operands.arguments.size(); ++i) {
+        const auto& param = operands.signature.params[first + i];
+        const auto to = CallEmission::OutgoingLocation(placement.parameterLocations[first + i]);
+        MoveArgument(context, operands.arguments[i], param.abiType, to);
     }
-}
-
-size_t OutgoingStackSize(const LoweredSignature& signature, const ArgPlacement& argPlacement) {
-    return argPlacement.stackSize + ((signature.returnType->IsUnit() || signature.returnType->IsNothing()) ? 16 : 0);
 }
 
 void PrepareStructResult(FunctionContext* context, LowValID result, const CHIR::Type* type) {
@@ -54,74 +65,36 @@ void PrepareStructResult(FunctionContext* context, LowValID result, const CHIR::
     assembler.lea(x86::rdi, x86::ptr(x86::rbp, MemoryUtils::FrameDisplacement(location, *layout.size)));
 }
 
-void PrepareArguments(
-    FunctionContext* context,
-    const std::vector<CHIR::Value*>& args,
-    const LoweredSignature& signature,
-    const ArgPlacement& argPlacement,
-    std::optional<LowValID> struct_result
-) {
-    auto& assembler = context->codegen.assembler;
-    const auto stack_size = OutgoingStackSize(signature, argPlacement);
-    if (stack_size) {
-        assembler.sub(x86::rsp, stack_size);
-    }
-    const size_t first_arg = signature.indirectReturn ? 1 : 0;
-    if (signature.indirectReturn) {
-        JIT_ASSERT(signature.params.front().kind == LoweredParamKind::INDIRECT_RETURN);
-        if (struct_result) {
-            PrepareStructResult(context, *struct_result, signature.returnType);
-        } else {
-            assembler.lea(x86::rdi, x86::ptr(x86::rsp, static_cast<int32_t>(argPlacement.stackSize)));
-        }
-    }
-    for (size_t i = 0; i < args.size(); ++i) {
-        const auto& param = signature.params[first_arg + i];
-        const auto* arg = args[i];
-        const auto& from = context->placement.GetLocation(arg);
-        const auto to = CallEmission::OutgoingLocation(argPlacement.parameterLocations[first_arg + i]);
-        if (param.type->IsStruct()) {
-            JIT_ASSERT(arg->GetType() == param.type && (arg->IsParameter() || arg->IsLocalVar()));
-            if (!arg->IsParameter()) {
-                MemoryUtils::MoveFrameAddress(context, from, to, *context->global->types.Get(param.type).size, SCRATCH);
-                continue;
-            }
-        }
-        const auto width = SystemVCallingConvention::GetOperandWidth(param.abiType.bitWidth);
-        MemoryUtils::Move(context, from, to, width, SCRATCH);
-    }
-}
-
-void EmitCall(
-    FunctionContext* context,
-    CHIR::Expression* instruction,
-    const x86::Gp& target,
-    std::optional<LowValID> struct_result,
-    const CHIR::Block* handler
-) {
-    auto& assembler = context->codegen.assembler;
-    const auto begin = assembler.offset();
-    assembler.call(target);
-    ExceptionEmission::RecordCall(*context, begin, handler);
-    SafepointRecorder::Record(context, instruction, struct_result);
-}
-
-void CompleteCall(
+std::optional<LowValID> PrepareResult(
     FunctionContext* context,
     const LoweredInstruction& instruction,
-    const LoweredSignature& signature,
-    const ArgPlacement& argPlacement
+    const CallOperands& operands,
+    const ArgPlacement& placement
 ) {
-    if (const auto stack_size = OutgoingStackSize(signature, argPlacement)) {
-        context->codegen.assembler.add(x86::rsp, stack_size);
+    if (operands.result == CallResultKind::Direct) {
+        return std::nullopt;
     }
-    if (!argPlacement.returnLocation || instruction.defs.empty()) {
-        return;
+    if (operands.result == CallResultKind::UnitBuffer) {
+        context->codegen.assembler.lea(x86::rdi, x86::ptr(x86::rsp, static_cast<int32_t>(placement.stackSize)));
+        return std::nullopt;
     }
     JIT_ASSERT(instruction.defs.size() == 1);
-    const auto width = SystemVCallingConvention::GetOperandWidth(signature.directReturnType->bitWidth);
-    const auto id = context->numeration->GetBodyId(instruction.defs.front());
-    MemoryUtils::Move(context, *argPlacement.returnLocation, context->placement.GetLocation(id), width, SCRATCH);
+    JIT_ASSERT(instruction.instruction->GetResult()->GetType() == operands.signature.returnType);
+    const auto result = context->numeration->GetBodyId(instruction.defs.front());
+    PrepareStructResult(context, result, operands.signature.returnType);
+    return result;
+}
+
+void CollectResult(FunctionContext* context, const CallEmission::PreparedCall& call) {
+    const auto& from = call.placement.returnLocation;
+    if (!from || call.instruction.defs.empty()) {
+        return;
+    }
+    JIT_ASSERT(call.instruction.defs.size() == 1);
+    const auto id = context->numeration->GetBodyId(call.instruction.defs.front());
+    const auto* gp = from->AsGpRegister();
+    const auto width = gp ? gp->width : from->AsSimdRegister()->width;
+    MemoryUtils::Move(context, *from, context->placement.GetLocation(id), width, SCRATCH);
 }
 }  // namespace
 
@@ -134,52 +107,32 @@ Location OutgoingLocation(const Location& location) {
     return location;
 }
 
-std::optional<LowValID> PrepareCall(
-    FunctionContext* context,
-    const LoweredInstruction& instruction,
-    const std::vector<CHIR::Value*>& args,
-    const LoweredSignature& signature,
-    const ArgPlacement& argPlacement
-) {
-    ValidateSignature(context->global->types, signature, args.size());
-    std::optional<LowValID> result;
-    if (signature.returnType->IsStruct()) {
-        JIT_ASSERT(instruction.defs.size() == 1);
-        JIT_ASSERT(instruction.instruction->GetResult()->GetType() == signature.returnType);
-        result = context->numeration->GetBodyId(instruction.defs.front());
+PreparedCall PrepareCall(FunctionContext* context, const LoweredInstruction& instruction, const CallOperands& operands) {
+    auto placement = SystemVCallingConvention::GetPlacement(operands.signature);
+    const auto stackSize = placement.stackSize + (operands.result == CallResultKind::UnitBuffer ? 16 : 0);
+    if (stackSize) {
+        context->codegen.assembler.sub(x86::rsp, stackSize);
     }
-    PrepareArguments(
-        context,
-        args,
-        signature,
-        argPlacement,
-        result
-    );
-    return result;
+    const auto structResult = PrepareResult(context, instruction, operands, placement);
+    MoveArguments(context, operands, placement);
+    return {instruction, std::move(placement), stackSize, structResult};
 }
 
 void FinishCall(
     FunctionContext* context,
-    const LoweredInstruction& instruction,
-    const LoweredSignature& signature,
-    const ArgPlacement& argPlacement,
+    const PreparedCall& call,
     const x86::Gp& target,
-    std::optional<LowValID> structResult,
     const CHIR::Block* handler
 ) {
-    EmitCall(
-        context,
-        instruction.instruction,
-        target,
-        structResult,
-        handler
-    );
-    CompleteCall(
-        context,
-        instruction,
-        signature,
-        argPlacement
-    );
+    auto& assembler = context->codegen.assembler;
+    const auto begin = assembler.offset();
+    assembler.call(target);
+    ExceptionEmission::RecordCall(*context, begin, handler);
+    SafepointRecorder::Record(context, call.instruction.instruction, call.structResult);
+    if (call.stackSize) {
+        assembler.add(x86::rsp, call.stackSize);
+    }
+    CollectResult(context, call);
 }
 
 }  // namespace CallEmission

@@ -92,6 +92,7 @@ add_library(CompilerFrontend
     src/Codegen/Metadata/ReflectionEncoding.cpp
     src/Codegen/Metadata/StackMapEncoding.cpp
     src/Codegen/Metadata/TypeEncoding.cpp
+    src/Machine/Lowering/CallLowering.cpp
     src/Machine/Lowering/Lowering.cpp
     src/Machine/Lowering/LoweredInstruction.cpp
     src/Context/FunctionContext.cpp

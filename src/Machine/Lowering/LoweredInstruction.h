@@ -1,8 +1,10 @@
 #pragma once
 
 #include "Machine/Location.h"
+#include "Machine/Lowering/CallLowering.h"
 #include "Types.h"
 
+#include <memory>
 #include <vector>
 
 namespace Cangjie::CHIR {
@@ -19,6 +21,7 @@ struct LoweredInstruction {
     std::vector<LowValID> uses;
     Cangjie::CHIR::Expression* instruction;
     std::vector<Location> clobbers;
+    std::unique_ptr<const LoweredCall> directCall = nullptr;
 };
 
 using LoweredBlockID = size_t;
@@ -41,6 +44,10 @@ struct LoweredFunctionBody {
     std::vector<BodyValue> values;
 };
 
-LoweredFunctionBody LowerBody(const Cangjie::CHIR::Function* function, bool indirect_return = false);
+LoweredFunctionBody LowerBody(
+    const Cangjie::CHIR::Function& function,
+    const LoweredSignature& signature,
+    TypeRegistry& types
+);
 bool IsFullCallClobberSet(const std::vector<Location>& clobbers);
 const Cangjie::CHIR::GetElementRef* GetRematerializedFieldAddress(const Cangjie::CHIR::Value& value);

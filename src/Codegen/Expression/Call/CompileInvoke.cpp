@@ -4,7 +4,7 @@
 #include "Codegen/RuntimeCalls.h"
 #include "Context/FunctionContext.h"
 #include "JitAssert.h"
-#include "Machine/CallingConvention.h"
+#include "Machine/Lowering/CallLowering.h"
 #include "Machine/MemoryUtils.h"
 #include "cangjie/CHIR/IR/Expression/Expression.h"
 #include "cangjie/CHIR/IR/Expression/Terminator.h"
@@ -90,40 +90,29 @@ void CompileInvoke::Compile(
     const auto& table = definition.GetDefVTable().GetExpectedTypeVTable(*introducing);
     const auto slot = static_cast<int32_t>(call.GetVirtualMethodOffset());
     JIT_ASSERT(slot < table.GetMethodNum());
-    const auto signature = LowerSignature(types).RunVirtual(*call.GetMethodType());
-    const auto argPlacement = SystemVCallingConvention::GetPlacement(signature);
     const auto args = call.GetArgs();
+    const auto operands = CallLowering::LowerOperands(
+        types,
+        LowerSignature(types).RunVirtual(*call.GetMethodType()),
+        args
+    );
     if (definition.IsInterface()) {
         LoadInterfaceMethod(*context, *args.front(), reinterpret_cast<uintptr_t>(typeInfo), slot);
     }
-    const auto struct_result = CallEmission::PrepareCall(
-        context,
-        instruction,
-        args,
-        signature,
-        argPlacement
-    );
+    const auto prepared = CallEmission::PrepareCall(context, instruction, operands);
     if (definition.IsClass()) {
-        const auto receiver = signature.indirectReturn ? x86::rsi : x86::rdi;
+        const auto receiver = operands.signature.indirectReturn ? x86::rsi : x86::rdi;
         LoadClassMethod(context->codegen.assembler, receiver, definition, slot, table.GetMethodNum());
     }
     MemoryUtils::Move(
         context,
         Location::GpRegister(x86::rax.id(), GPRegisterType::RAX, OperandWidth::QWORD),
-        CallEmission::OutgoingLocation(argPlacement.parameterLocations.back()),
+        CallEmission::OutgoingLocation(prepared.placement.parameterLocations.back()),
         OperandWidth::QWORD,
         GPRegisterType::RAX
     );
     const auto* handler = call.GetExprKind() == CHIR::ExprKind::TRY_INVOKE
                               ? static_cast<const CHIR::TryInvoke&>(call).GetErrorBlock()
                               : nullptr;
-    CallEmission::FinishCall(
-        context,
-        instruction,
-        signature,
-        argPlacement,
-        x86::r10,
-        struct_result,
-        handler
-    );
+    CallEmission::FinishCall(context, prepared, x86::r10, handler);
 }

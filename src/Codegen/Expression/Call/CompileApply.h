@@ -5,5 +5,5 @@ struct LoweredInstruction;
 
 class CompileApply final {
 public:
-    static void Compile(FunctionContext* context, LoweredInstruction* apply);
+    static void Compile(FunctionContext* context, const LoweredInstruction& instruction);
 };

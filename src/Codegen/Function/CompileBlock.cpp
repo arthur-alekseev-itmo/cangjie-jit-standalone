@@ -54,7 +54,7 @@ void CompileBlock::CompileExpression(
             break;
         case CHIR::ExprKind::APPLY:
         case CHIR::ExprKind::TRY_APPLY:
-            CompileApply::Compile(context, &instruction);
+            CompileApply::Compile(context, instruction);
             if (instruction.instruction->GetExprKind() == CHIR::ExprKind::TRY_APPLY) {
                 context->codegen.assembler.jmp(context->labels.blocks[block.successors.front()]);
             }

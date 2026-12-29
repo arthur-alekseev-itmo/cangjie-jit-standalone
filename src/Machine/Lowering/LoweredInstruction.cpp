@@ -118,7 +118,8 @@ std::vector<Location> GetInstructionClobbers(const CHIR::Expression& instruction
 
 class BodyLowering {
 public:
-    LoweredFunctionBody Run(const CHIR::Function& function, bool indirect_return);
+    explicit BodyLowering(TypeRegistry& types) : types(types) {}
+    LoweredFunctionBody Run(const CHIR::Function& function, const LoweredSignature& signature);
 
 private:
     LowValID Number(const CHIR::Value* value);
@@ -129,6 +130,7 @@ private:
     void AddUse(LoweredInstruction& instruction, const CHIR::Value* value);
     void LowerInstructionInputs(LoweredInstruction& instruction, const CHIR::Value* return_value);
 
+    TypeRegistry& types;
     LoweredFunctionBody lowered{};
     std::unordered_map<const CHIR::Value*, LowValID> value_ids;
     std::unordered_map<const CHIR::Block*, LoweredBlockID> entries;
@@ -244,6 +246,11 @@ void BodyLowering::AddUse(LoweredInstruction& instruction, const CHIR::Value* va
 void BodyLowering::LowerInstructionInputs(
     LoweredInstruction& instruction, const CHIR::Value* return_value) {
     auto* expression = instruction.instruction;
+    const auto kind = expression->GetExprKind();
+    if (kind == CHIR::ExprKind::APPLY || kind == CHIR::ExprKind::TRY_APPLY) {
+        const auto& call = static_cast<const CHIR::ApplyBase&>(*expression);
+        instruction.directCall = std::make_unique<LoweredCall>(CallLowering::Lower(types, call));
+    }
     for (size_t i = 0; i < expression->GetNumOfNonSuccessorOperands(); ++i) {
         AddUse(instruction, expression->GetOperand(i));
     }
@@ -252,16 +259,16 @@ void BodyLowering::LowerInstructionInputs(
             AddUse(instruction, captured);
         }
     }
-    if (expression->GetExprKind() == CHIR::ExprKind::EXIT) {
+    if (kind == CHIR::ExprKind::EXIT) {
         AddUse(instruction, return_value);
     }
 }
 
-LoweredFunctionBody BodyLowering::Run(const CHIR::Function& function, bool indirect_return) {
+LoweredFunctionBody BodyLowering::Run(const CHIR::Function& function, const LoweredSignature& signature) {
     for (auto* param : function.GetParams()) {
         Number(param);
     }
-    CollectBlocks(*function.GetBody(), indirect_return ? function.GetReturnValue() : nullptr);
+    CollectBlocks(*function.GetBody(), signature.indirectReturn ? function.GetReturnValue() : nullptr);
     ConnectSuccessors();
     const auto* return_value = function.GetReturnValue();
     for (auto& block : lowered.blocks) {
@@ -269,7 +276,7 @@ LoweredFunctionBody BodyLowering::Run(const CHIR::Function& function, bool indir
             LowerInstructionInputs(instruction, return_value);
         }
     }
-    return lowered;
+    return std::move(lowered);
 }
 } // namespace
 
@@ -297,8 +304,8 @@ bool IsFullCallClobberSet(const std::vector<Location>& clobbers) {
     return gp_mask == expected_gp_mask && simd_mask == (uint32_t{1} << CALL_CLOBBERED_SIMD_COUNT) - 1;
 }
 
-LoweredFunctionBody LowerBody(const CHIR::Function* function, bool indirect_return) {
-    return BodyLowering().Run(*function, indirect_return);
+LoweredFunctionBody LowerBody(const CHIR::Function& function, const LoweredSignature& signature, TypeRegistry& types) {
+    return BodyLowering(types).Run(function, signature);
 }
 
 const Cangjie::CHIR::GetElementRef* GetRematerializedFieldAddress(const Cangjie::CHIR::Value& value) {
