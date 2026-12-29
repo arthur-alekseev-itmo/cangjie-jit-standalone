@@ -10,6 +10,8 @@ public:
     explicit TypeRegistry(CHIR::CHIRBuilder& builder) : builder(builder) {}
     CHIR::CHIRBuilder& GetBuilder() const { return builder; }
     const TypeLayout& Get(const CHIR::Type* type);
+    /// Layout of a JIT value slot. A generic value holds a managed reference even when its payload size is unknown.
+    const TypeLayout& GetValueLayout(const CHIR::Type* type);
     const TypeLayout& GetClassPayload(const CHIR::ClassType& type);
 
     FieldLayout ResolveField(const CHIR::Type* type, const std::vector<uint64_t>& path);

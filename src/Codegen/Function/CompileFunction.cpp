@@ -87,7 +87,7 @@ void CompileFunction::EmitPrologue(FunctionContext* context) {
         if (value.kind != LoweredValueKind::FRAME_STORAGE) {
             continue;
         }
-        const auto& layout = context->global->types.Get(value.storage_type);
+        const auto& layout = context->global->types.GetValueLayout(value.storage_type);
         const auto* slot = context->placement.GetLocation(id).AsStack();
         for (auto leaf : layout.referenceOffsets) {
             assembler.mov(x86::qword_ptr(x86::rbp, -static_cast<int32_t>(slot->index + *layout.size - leaf)), 0);

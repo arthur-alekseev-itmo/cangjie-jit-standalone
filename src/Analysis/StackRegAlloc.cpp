@@ -13,7 +13,7 @@ size_t StackRegAlloc::GetLoweredValueSize(const LoweredValue& value, size_t& ali
     }
 
     const auto* type = value.kind == LoweredValueKind::FRAME_STORAGE ? value.storage_type : value.value->GetType();
-    const auto& layout = context.types.Get(type);
+    const auto& layout = context.types.GetValueLayout(type);
     JIT_CHECKED(layout.size.has_value() && layout.alignment.has_value());
     alignment = *layout.alignment;
     // Even zero-sized addressable objects need a distinct frame address.

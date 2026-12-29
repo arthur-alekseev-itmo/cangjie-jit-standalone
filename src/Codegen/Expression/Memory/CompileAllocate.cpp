@@ -50,7 +50,7 @@ void CompileIndirectReturnAllocation(
 void CompileStackAllocation(
     FunctionContext* context, const CHIR::AllocateBase& allocation, const Location& storage, const Location& result
 ) {
-    const auto& layout = context->global->types.Get(allocation.GetType());
+    const auto& layout = context->global->types.GetValueLayout(allocation.GetType());
     JIT_ASSERT(layout.size && layout.alignment);
     const auto size = *layout.size ? *layout.size : *layout.alignment;
     context->codegen.assembler.lea(x86::r11, x86::ptr(x86::rbp, MemoryUtils::FrameDisplacement(storage, size)));

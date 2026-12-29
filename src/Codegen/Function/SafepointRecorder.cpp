@@ -39,44 +39,57 @@ bool IsIndirectAggregate(const CHIR::Type& type) {
     return type.IsStruct() || type.IsTuple() || type.IsVArray();
 }
 
-void AddStackPointer(Safepoint& point, const Location& location, bool stackGrowth) {
-    if (stackGrowth) {
+void AddStackPointer(const FunctionContext& context, Safepoint& point, const Location& location) {
+    if (context.global->runtime.IsStackGrowthEnabled()) {
         point.stackPointers.push_back(RootLocation(location));
     }
 }
 
-void RecordParameter(FunctionContext& context, Safepoint& point, LowValID id, const LoweredParam& param, bool stackGrowth) {
-    const auto& location = context.placement.GetLocation(id);
-    if (param.kind == LoweredParamKind::INDIRECT_RETURN) {
-        AddStackPointer(point, location, stackGrowth);
+void RecordParameterLocation(
+    FunctionContext& context,
+    Safepoint& point,
+    const LoweredParam& param,
+    const Location& location
+) {
+    if (param.kind == LoweredParamKind::INDIRECT_RETURN || param.kind == LoweredParamKind::BASE_POINTER) {
+        AddStackPointer(context, point, location);
         return;
     }
-    if (param.kind != LoweredParamKind::ORIGINAL) {
+    if (param.kind != LoweredParamKind::ORIGINAL || param.abiType.kind != LoweredParamTypeKind::POINTER) {
         return;
     }
     const auto& type = *param.type;
-    if (type.IsRef() && (TypeUtils::StripRef(&type)->IsStruct() || TypeUtils::StripRef(&type)->IsTuple())) {
-        const auto* baseParam = context.numeration->GetValue(id + 1).param;
-        const auto base = RootLocation(context.placement.GetLocation(id + 1));
-        point.heap.roots.push_back(base);
-        point.heap.derived.push_back({base, RootLocation(location)});
-        return;
-    }
     if (IsIndirectAggregate(type)) {
-        AddStackPointer(point, location, stackGrowth);
+        AddStackPointer(context, point, location);
         return;
     }
-    const auto& layout = context.global->types.Get(&type);
-    JIT_ASSERT(layout.size.has_value());
+    const auto& layout = context.global->types.GetValueLayout(&type);
     if (!layout.referenceOffsets.empty()) {
         point.heap.roots.push_back(RootLocation(location));
-    } else if (type.IsRef()) {
-        AddStackPointer(point, location, stackGrowth);
+    } else if (type.IsRef() || !layout.size) {
+        AddStackPointer(context, point, location);
     }
 }
 
+void RecordParameter(FunctionContext& context, Safepoint& point, LowValID id, const LoweredParam& param) {
+    if (param.kind == LoweredParamKind::BASE_POINTER) {
+        return;
+    }
+    const auto& location = context.placement.GetLocation(id);
+    if (param.kind == LoweredParamKind::ORIGINAL && param.type->IsRef()) {
+        const auto* baseType = TypeUtils::StripRef(param.type);
+        if (baseType->IsStruct() || baseType->IsTuple()) {
+            const auto base = RootLocation(context.placement.GetLocation(id + 1));
+            point.heap.roots.push_back(base);
+            point.heap.derived.push_back({base, RootLocation(location)});
+            return;
+        }
+    }
+    RecordParameterLocation(context, point, param, location);
+}
+
 void RecordLocal(FunctionContext& context, Safepoint& point, LowValID id, const CHIR::Type& type) {
-    const auto& layout = context.global->types.Get(&type);
+    const auto& layout = context.global->types.GetValueLayout(&type);
     const auto& location = context.placement.GetLocation(id);
     for (auto leaf : layout.referenceOffsets) {
         point.heap.roots.push_back(RootLocation(location, *layout.size, leaf));
@@ -95,7 +108,6 @@ void SafepointRecorder::Record(
     std::optional<LowValID> indirect_result
 ) {
     auto point = MakeSafepoint(*context);
-    const auto stackGrowth = context->global->runtime.IsStackGrowthEnabled();
     if (indirect_result) {
         RecordLocal(*context, point, *indirect_result, *expression->GetResult()->GetType());
     }
@@ -108,7 +120,7 @@ void SafepointRecorder::Record(
     for (auto id : context->liveness->GetLiveBefore(expression).GetValues()) {
         const auto& value = context->numeration->GetValue(id);
         if (value.kind == LoweredValueKind::PARAM) {
-            RecordParameter(*context, point, id, *value.param, stackGrowth);
+            RecordParameter(*context, point, id, *value.param);
         } else if (value.kind == LoweredValueKind::LOCAL) {
             const auto* local = static_cast<const CHIR::LocalVar*>(value.value);
             const auto* expr = local->GetExpr();
@@ -117,7 +129,7 @@ void SafepointRecorder::Record(
             }
             if (expr->GetExprKind() == CHIR::ExprKind::ALLOCATE &&
                 !static_cast<const CHIR::Allocate*>(expr)->GetType()->IsClass()) {
-                AddStackPointer(point, context->placement.GetLocation(id), stackGrowth);
+                AddStackPointer(*context, point, context->placement.GetLocation(id));
             } else {
                 RecordLocal(*context, point, id, *value.value->GetType());
             }
@@ -128,28 +140,10 @@ void SafepointRecorder::Record(
 
 void SafepointRecorder::RecordEntryStackGrow(FunctionContext* context) {
     auto point = MakeSafepoint(*context);
-    const auto stack_growth = context->global->runtime.IsStackGrowthEnabled();
-
-    const auto& placement = context->argumentLocations;
     const auto& params = context->signature.params;
+    const auto& locations = context->argumentLocations.parameterLocations;
     for (size_t i = 0; i < params.size(); ++i) {
-        const auto& param = params[i];
-        const bool isBasePointer = param.kind == LoweredParamKind::BASE_POINTER;
-        const bool isIndirectReturn = param.kind == LoweredParamKind::INDIRECT_RETURN;
-        const bool isOriginal = param.kind == LoweredParamKind::ORIGINAL;
-        if (isOriginal && (param.type->IsClass() || param.type->IsRef()) &&
-            !context->global->types.Get(param.type).referenceOffsets.empty()) {
-            point.heap.roots.push_back(RootLocation(placement.GetLocation(i)));
-            continue;
-        }
-        const bool isReferenceOrAggregate = isOriginal && (param.type->IsRef() || IsIndirectAggregate(*param.type));
-        const bool isOpaquePointer = isOriginal &&
-            !isReferenceOrAggregate &&
-            param.abiType.kind == LoweredParamTypeKind::POINTER &&
-            !context->global->types.Get(param.type).size;
-        if (stack_growth && (isBasePointer || isIndirectReturn || isReferenceOrAggregate || isOpaquePointer)) {
-            point.stackPointers.push_back(RootLocation(placement.GetLocation(i)));
-        }
+        RecordParameterLocation(*context, point, params[i], locations[i]);
     }
     Append(*context, std::move(point));
 }

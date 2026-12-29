@@ -13,6 +13,12 @@
 
 namespace {
 
+const TypeLayout MANAGED_REFERENCE_LAYOUT {
+    .size = sizeof(uintptr_t),
+    .alignment = alignof(uintptr_t),
+    .referenceOffsets = {0}
+};
+
 bool SupportsClassField(const CHIR::Type* member, CHIR::CHIRBuilder& builder) {
     if (member->IsPrimitive()) {
         return true;
@@ -77,14 +83,21 @@ TypeLayout TypeRegistry::CalculateTupleLayout(const std::vector<CHIR::Type*>& me
     return result;
 }
 
-const TypeLayout& TypeRegistry::Get(const CHIR::Type* type)
-{
+const TypeLayout& TypeRegistry::Get(const CHIR::Type* type) {
+    const auto* base = TypeUtils::StripRef(type);
+    if (base->IsClass() || base->IsRawArray() || base->IsBox()) {
+        return MANAGED_REFERENCE_LAYOUT;
+    }
     if (auto found = layouts.find(type); found != layouts.end()) {
         return found->second;
     }
 
     TypeLayout result = GetImpl(type);
     return layouts.emplace(type, std::move(result)).first->second;
+}
+
+const TypeLayout& TypeRegistry::GetValueLayout(const CHIR::Type* type) {
+    return type->IsGeneric() ? MANAGED_REFERENCE_LAYOUT : Get(type);
 }
 
 const TypeLayout& TypeRegistry::GetClassPayload(const CHIR::ClassType& type) {
@@ -125,18 +138,6 @@ TypeLayout TypeRegistry::GetImpl(const CHIR::Type* type) {
     if (type->IsStruct()) {
         auto& structType = const_cast<CHIR::StructType&>(static_cast<const CHIR::StructType&>(*type));
         return CalculateClassLikeLayout(structType, structType.GetInstantiatedMemberTys(builder));
-    }
-    
-    if (type->IsRef() || type->IsClass() || type->IsRawArray() || type->IsBox()) {
-        auto result = TypeLayout {
-            .size = sizeof(uint64_t),
-            .alignment = sizeof(uint64_t)
-        };
-        const auto& base = TypeUtils::StripRef(type);
-        if (base->IsClass() || base->IsRawArray() || base->IsBox()) {
-            result.referenceOffsets.push_back(0);
-        }
-        return result;
     }
 
     const auto width = TypeUtils::TypeWidth(type);
