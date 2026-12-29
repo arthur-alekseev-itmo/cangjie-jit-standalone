@@ -4,6 +4,7 @@
 #include "Utils/TypeUtils.h"
 #include "cangjie/CHIR/IR/Expression/Terminator.h"
 
+#include <stdexcept>
 #include <utility>
 
 namespace {
@@ -13,7 +14,7 @@ CHIR::Function& GetDirectCallee(const CHIR::ApplyBase& call) {
     auto& callee = static_cast<CHIR::Function&>(*value);
     JIT_ASSERT(callee.GetBody() || callee.IsImportedFunc());
     JIT_ASSERT(!callee.IsCFunc() && !callee.GetFuncType()->HasVarArg());
-    JIT_ASSERT(call.GetInstantiatedTypeArgs().empty());
+    JIT_CHECKED(call.GetInstantiatedTypeArgs().size() == callee.GetGenericTypeParams().size());
     return callee;
 }
 
@@ -22,11 +23,24 @@ CallResultKind LowerResult(const LoweredSignature& signature) {
         return CallResultKind::Direct;
     }
     JIT_ASSERT(signature.params.front().kind == LoweredParamKind::INDIRECT_RETURN);
-    if (signature.returnType->IsStruct()) {
+    if (signature.returnType->IsUnit() || signature.returnType->IsNothing()) {
+        return CallResultKind::UnitBuffer;
+    }
+    if (signature.returnType->IsStruct() && !signature.returnType->IsGenericRelated()) {
         return CallResultKind::StructBuffer;
     }
-    JIT_ASSERT(signature.returnType->IsUnit() || signature.returnType->IsNothing());
-    return CallResultKind::UnitBuffer;
+    throw std::invalid_argument("unsupported JIT indirect call result: " + signature.returnType->ToString());
+}
+
+LoweredArgument LowerStructArgument(TypeRegistry& types, const CHIR::Type* type, const CHIR::Value& value) {
+    JIT_CHECKED(type->IsStruct() && !type->IsGenericRelated());
+    JIT_ASSERT(value.GetType() == type && (value.IsParameter() || value.IsLocalVar()));
+    const auto& layout = types.Get(type);
+    JIT_CHECKED(layout.size.has_value());
+    if (value.IsParameter()) {
+        return &value;
+    }
+    return FrameAddressArgument{&value, *layout.size};
 }
 
 LoweredArgument LowerArgument(TypeRegistry& types, const LoweredParam& param, const CHIR::Value& value) {
@@ -34,14 +48,13 @@ LoweredArgument LowerArgument(TypeRegistry& types, const LoweredParam& param, co
     if (param.abiType.kind != LoweredParamTypeKind::POINTER || TypeUtils::StripRef(param.type)->IsClass()) {
         return &value;
     }
-    JIT_CHECKED(param.type->IsStruct() && !param.type->IsGenericRelated());
-    const auto& layout = types.Get(param.type);
-    JIT_CHECKED(layout.size.has_value());
-    JIT_ASSERT(value.GetType() == param.type && (value.IsParameter() || value.IsLocalVar()));
-    if (value.IsParameter()) {
-        return &value;
+    if (!param.type->IsGeneric()) {
+        return LowerStructArgument(types, param.type, value);
     }
-    return FrameAddressArgument{&value, *layout.size};
+    if (!TypeUtils::StripRef(value.GetType())->IsReferenceType()) {
+        throw std::invalid_argument("unsupported JIT generic argument: " + value.GetType()->ToString());
+    }
+    return &value;
 }
 
 bool CanOmitOuterTypeInfo(const CHIR::Function& callee, const CHIR::CustomTypeDef& parent) {
@@ -52,17 +65,36 @@ bool CanOmitOuterTypeInfo(const CHIR::Function& callee, const CHIR::CustomTypeDe
     return isConcreteStruct && (callee.IsConstructor() || callee.IsMemberFunc());
 }
 
-TypeInfoArgument LowerTypeInfo(const CHIR::ApplyBase& call, const CHIR::Function& callee, LoweredParamKind kind) {
-    const auto* parent = callee.GetParentCustomTypeDef();
-    JIT_CHECKED(kind == LoweredParamKind::THIS_TYPE_INFO || (kind == LoweredParamKind::OUTER_TYPE_INFO && parent));
-    if (kind == LoweredParamKind::OUTER_TYPE_INFO && CanOmitOuterTypeInfo(callee, *parent)) {
-        return {nullptr, &callee};
-    }
-    const auto* type = kind == LoweredParamKind::THIS_TYPE_INFO ? call.GetThisType() : parent->GetType();
+TypeInfoArgument LowerMemberTypeInfo(const CHIR::Function& callee, const CHIR::Type* type) {
     JIT_CHECKED(type && !type->IsGenericRelated());
     const auto* base = TypeUtils::StripRef(type);
     JIT_CHECKED(base->IsClass() || callee.IsImportedFunc());
     return {base, &callee};
+}
+
+TypeInfoArgument LowerTypeInfo(const CHIR::ApplyBase& call, const CHIR::Function& callee, const LoweredParam& param) {
+    switch (param.kind) {
+        case LoweredParamKind::GENERIC_TYPE_INFO: {
+            const auto* type = call.GetInstantiatedTypeArgs()[param.index];
+            const auto* classType = TypeUtils::AsClassType(type);
+            if (!classType || classType->IsGenericRelated()) {
+                throw std::invalid_argument("unsupported JIT generic type argument: " + type->ToString());
+            }
+            return {classType, &callee};
+        }
+        case LoweredParamKind::OUTER_TYPE_INFO: {
+            const auto* parent = callee.GetParentCustomTypeDef();
+            JIT_ASSERT(parent);
+            if (CanOmitOuterTypeInfo(callee, *parent)) {
+                return {nullptr, &callee};
+            }
+            return LowerMemberTypeInfo(callee, parent->GetType());
+        }
+        case LoweredParamKind::THIS_TYPE_INFO:
+            return LowerMemberTypeInfo(callee, call.GetThisType());
+        default:
+            JIT_FAIL("expected a hidden type information parameter");
+    }
 }
 } // namespace
 
@@ -86,7 +118,7 @@ LoweredCall CallLowering::Lower(TypeRegistry& types, const CHIR::ApplyBase& call
     const auto& signature = operands.signature;
     const size_t firstHidden = operands.arguments.size() + (signature.indirectReturn ? 1 : 0);
     for (size_t i = firstHidden; i < signature.params.size(); ++i) {
-        operands.arguments.emplace_back(LowerTypeInfo(call, callee, signature.params[i].kind));
+        operands.arguments.emplace_back(LowerTypeInfo(call, callee, signature.params[i]));
     }
     const auto* handler = call.GetExprKind() == CHIR::ExprKind::TRY_APPLY
         ? static_cast<const CHIR::TryApply&>(call).GetErrorBlock() : nullptr;
