@@ -8,6 +8,7 @@
 namespace Cangjie::CHIR {
 class ApplyBase;
 class Block;
+class FuncCall;
 }
 
 struct FrameAddressArgument {
@@ -22,7 +23,7 @@ struct TypeInfoArgument {
 
 using LoweredArgument = std::variant<const CHIR::Value*, FrameAddressArgument, TypeInfoArgument>;
 
-enum class CallResultKind { Direct, StructBuffer, UnitBuffer };
+enum class CallResultKind { Direct, ValueBuffer, UnitBuffer };
 
 struct CallOperands {
     LoweredSignature signature;
@@ -38,5 +39,5 @@ struct LoweredCall {
 
 namespace CallLowering {
 LoweredCall Lower(TypeRegistry& types, const CHIR::ApplyBase& call);
-CallOperands LowerOperands(TypeRegistry& types, LoweredSignature signature, const std::vector<CHIR::Value*>& args);
+CallOperands LowerOperands(TypeRegistry& types, LoweredSignature signature, const CHIR::FuncCall& call);
 } // namespace CallLowering

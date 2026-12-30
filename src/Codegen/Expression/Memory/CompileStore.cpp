@@ -6,6 +6,8 @@
 #include "Utils/TypeUtils.h"
 #include "cangjie/CHIR/IR/Expression/Expression.h"
 
+#include <stdexcept>
+
 namespace {
 
 void EmitStore(
@@ -64,6 +66,9 @@ void CompileStore::Compile(FunctionContext* context, LoweredInstruction* instruc
 
     auto& store = static_cast<CHIR::Store&>(*instruction->instruction);
     const auto* type = TypeUtils::StripRef(store.GetLocation()->GetType());
+    if (type->IsGeneric()) {
+        throw std::invalid_argument("unsupported JIT generic store: " + type->ToString());
+    }
     if (const auto* field = GetRematerializedFieldAddress(*store.GetLocation())) {
         const auto access = MemoryUtils::ResolveFieldAccess(context, *field->GetBase(), field->GetPath());
         EmitStore(context, store, store.GetValue(), access);

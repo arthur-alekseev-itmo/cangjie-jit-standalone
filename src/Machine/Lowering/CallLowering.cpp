@@ -18,7 +18,15 @@ CHIR::Function& GetDirectCallee(const CHIR::ApplyBase& call) {
     return callee;
 }
 
-CallResultKind LowerResult(const LoweredSignature& signature) {
+const CHIR::ClassType* RequireClassInstantiation(const CHIR::Type* type) {
+    const auto* classType = TypeUtils::AsClassType(type);
+    if (!classType || classType->IsGenericRelated()) {
+        throw std::invalid_argument("unsupported JIT generic type argument: " + type->ToString());
+    }
+    return classType;
+}
+
+CallResultKind LowerResult(const LoweredSignature& signature, const CHIR::Type* resultType) {
     if (!signature.indirectReturn) {
         return CallResultKind::Direct;
     }
@@ -26,8 +34,14 @@ CallResultKind LowerResult(const LoweredSignature& signature) {
     if (signature.returnType->IsUnit() || signature.returnType->IsNothing()) {
         return CallResultKind::UnitBuffer;
     }
+    JIT_ASSERT(resultType);
+    if (signature.returnType->IsGeneric()) {
+        RequireClassInstantiation(resultType);
+        return CallResultKind::ValueBuffer;
+    }
     if (signature.returnType->IsStruct() && !signature.returnType->IsGenericRelated()) {
-        return CallResultKind::StructBuffer;
+        JIT_ASSERT(resultType == signature.returnType);
+        return CallResultKind::ValueBuffer;
     }
     throw std::invalid_argument("unsupported JIT indirect call result: " + signature.returnType->ToString());
 }
@@ -76,11 +90,7 @@ TypeInfoArgument LowerTypeInfo(const CHIR::ApplyBase& call, const CHIR::Function
     switch (param.kind) {
         case LoweredParamKind::GENERIC_TYPE_INFO: {
             const auto* type = call.GetInstantiatedTypeArgs()[param.index];
-            const auto* classType = TypeUtils::AsClassType(type);
-            if (!classType || classType->IsGenericRelated()) {
-                throw std::invalid_argument("unsupported JIT generic type argument: " + type->ToString());
-            }
-            return {classType, &callee};
+            return {RequireClassInstantiation(type), &callee};
         }
         case LoweredParamKind::OUTER_TYPE_INFO: {
             const auto* parent = callee.GetParentCustomTypeDef();
@@ -98,10 +108,9 @@ TypeInfoArgument LowerTypeInfo(const CHIR::ApplyBase& call, const CHIR::Function
 }
 } // namespace
 
-CallOperands CallLowering::LowerOperands(
-    TypeRegistry& types, LoweredSignature signature, const std::vector<CHIR::Value*>& args
-) {
-    const auto result = LowerResult(signature);
+CallOperands CallLowering::LowerOperands(TypeRegistry& types, LoweredSignature signature, const CHIR::FuncCall& call) {
+    const auto result = LowerResult(signature, call.GetResultType());
+    const auto args = call.GetArgs();
     const size_t first = signature.indirectReturn ? 1 : 0;
     JIT_ASSERT(first + args.size() <= signature.params.size());
     std::vector<LoweredArgument> arguments;
@@ -114,7 +123,7 @@ CallOperands CallLowering::LowerOperands(
 
 LoweredCall CallLowering::Lower(TypeRegistry& types, const CHIR::ApplyBase& call) {
     auto& callee = GetDirectCallee(call);
-    auto operands = LowerOperands(types, LowerSignature(types).Run(callee), call.GetArgs());
+    auto operands = LowerOperands(types, LowerSignature(types).Run(callee), call);
     const auto& signature = operands.signature;
     const size_t firstHidden = operands.arguments.size() + (signature.indirectReturn ? 1 : 0);
     for (size_t i = firstHidden; i < signature.params.size(); ++i) {

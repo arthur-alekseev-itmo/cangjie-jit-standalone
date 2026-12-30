@@ -54,9 +54,9 @@ void MoveArguments(FunctionContext* context, const CallOperands& operands, const
     }
 }
 
-void PrepareStructResult(FunctionContext* context, LowValID result, const CHIR::Type* type) {
+void PrepareValueResult(FunctionContext* context, LowValID result, const CHIR::Type* type) {
     auto& assembler = context->codegen.assembler;
-    const auto& layout = context->global->types.Get(type);
+    const auto& layout = context->global->types.GetValueLayout(type);
     JIT_ASSERT(layout.size && layout.alignment);
     const auto& location = context->placement.GetLocation(result);
     for (auto leaf : layout.referenceOffsets) {
@@ -79,9 +79,8 @@ std::optional<LowValID> PrepareResult(
         return std::nullopt;
     }
     JIT_ASSERT(instruction.defs.size() == 1);
-    JIT_ASSERT(instruction.instruction->GetResult()->GetType() == operands.signature.returnType);
     const auto result = context->numeration->GetBodyId(instruction.defs.front());
-    PrepareStructResult(context, result, operands.signature.returnType);
+    PrepareValueResult(context, result, instruction.instruction->GetResultType());
     return result;
 }
 
@@ -113,9 +112,9 @@ PreparedCall PrepareCall(FunctionContext* context, const LoweredInstruction& ins
     if (stackSize) {
         context->codegen.assembler.sub(x86::rsp, stackSize);
     }
-    const auto structResult = PrepareResult(context, instruction, operands, placement);
+    const auto indirectResult = PrepareResult(context, instruction, operands, placement);
     MoveArguments(context, operands, placement);
-    return {instruction, std::move(placement), stackSize, structResult};
+    return {instruction, std::move(placement), stackSize, indirectResult};
 }
 
 void FinishCall(
@@ -128,7 +127,7 @@ void FinishCall(
     const auto begin = assembler.offset();
     assembler.call(target);
     ExceptionEmission::RecordCall(*context, begin, handler);
-    SafepointRecorder::Record(context, call.instruction.instruction, call.structResult);
+    SafepointRecorder::Record(context, call.instruction.instruction, call.indirectResult);
     if (call.stackSize) {
         assembler.add(x86::rsp, call.stackSize);
     }

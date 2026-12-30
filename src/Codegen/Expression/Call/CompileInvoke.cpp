@@ -90,14 +90,13 @@ void CompileInvoke::Compile(
     const auto& table = definition.GetDefVTable().GetExpectedTypeVTable(*introducing);
     const auto slot = static_cast<int32_t>(call.GetVirtualMethodOffset());
     JIT_ASSERT(slot < table.GetMethodNum());
-    const auto args = call.GetArgs();
     const auto operands = CallLowering::LowerOperands(
         types,
         LowerSignature(types).RunVirtual(*call.GetMethodType()),
-        args
+        call
     );
     if (definition.IsInterface()) {
-        LoadInterfaceMethod(*context, *args.front(), reinterpret_cast<uintptr_t>(typeInfo), slot);
+        LoadInterfaceMethod(*context, *call.GetObject(), reinterpret_cast<uintptr_t>(typeInfo), slot);
     }
     const auto prepared = CallEmission::PrepareCall(context, instruction, operands);
     if (definition.IsClass()) {

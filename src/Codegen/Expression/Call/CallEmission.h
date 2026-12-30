@@ -14,7 +14,7 @@ struct PreparedCall {
     const LoweredInstruction& instruction;
     ArgPlacement placement;
     size_t stackSize;
-    std::optional<LowValID> structResult;
+    std::optional<LowValID> indirectResult;
 };
 
 Location OutgoingLocation(const Location& location);
